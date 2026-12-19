@@ -17,7 +17,7 @@
     },
     {
       "path": "activity-center.js",
-      "sha256": "21ab14cc8fd2777fb71f00b2b70fe866d1bd013c8b0f3c0d95ab827e3d06e97e"
+      "sha256": "be489a54fe41af4ec7d9c7e7afa45bec2fdbfa43515be6d4ca88b080de2d8afa"
     },
     {
       "path": "activity-draft-store.js",
@@ -269,7 +269,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "aa472d0acc4db73c9512930dc1e39ac98e1a787110db595c8db3bbcd90923219"
+      "sha256": "1cb2e01a77d3b3f6aaf4699c1913df27ec9eb97021e284537ac4d1832455b82e"
     },
     {
       "path": "LICENSE",
@@ -353,7 +353,7 @@
     },
     {
       "path": "scripts/browser-activity-application.cjs",
-      "sha256": "6f6a1b0f5f0d8db0eb8f5d0865e83a244706fdec608eb5e58cefb9496525be4c"
+      "sha256": "89bf96fe2ff7b52280fb2e224f8aade13a657c4ff5bfb936c12c126b4896b0cd"
     },
     {
       "path": "scripts/browser-backup-restore.cjs",

@@ -830,9 +830,26 @@
   }
   function meetingDetailFields(activity) {
     const fields = ['activityDate', 'type', 'product', 'topic', 'hospital', 'hospitalId',
-      'department', 'departmentId', 'attendees', 'budgetMeal', 'budgetGift', 'budgetSpeaker',
+      'department', 'departmentId', 'departmentDirector', 'directorCustomerId', 'speaker', 'speakerCustomerId',
+      'attendees', 'budgetMeal', 'budgetGift', 'budgetSpeaker',
       'actualMeal', 'actualGift', 'actualSpeaker'];
-    return Object.fromEntries(fields.map(key => [key, activity[key] ?? null]));
+    return {...Object.fromEntries(fields.map(key => [key, activity[key] ?? null])),
+      departmentIds: departmentIds(activity)};
+  }
+  function publicApplicationFields(activity) {
+    return [['Applicant', activity.applicant || ''], ['Budget Executor', activity.budgetExecutor || ''],
+      ['Application Date', activity.applicationDate || ''], ['Meeting City', activity.meetingCity || ''],
+      ['Situation Explanation', activity.situationExplanation || '']];
+  }
+  function applicationFilenames(activity) {
+    const fallback = [text(activity.activityDate).replaceAll('-', ''), activity.product || '产品',
+      activity.type, activity.hospital || '医院'].filter(Boolean).join('-');
+    const base = (text(activity.outputFileName) || fallback)
+      .replace(/(?:\.(?:docx|xlsx))+$/i, '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+      .replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 120);
+    const safeBase = !base || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(base)
+      ? '活动申请-' + (base || '表') : base;
+    return {word:safeBase + '.docx', excel:safeBase + '.xlsx'};
   }
   function meetingExportRows(activity) {
     return includedMeetingDetails(activity).flatMap(detail => [
@@ -840,6 +857,8 @@
       ['Meeting Date', detail.activityDate], ['Meeting Topic', detail.topic],
       ['Meeting Hospital', detail.hospital], ['Meeting Hospital ID', detail.hospitalId],
       ['Meeting Department', detail.department], ['Meeting Department ID', detail.departmentId],
+      ['Meeting Director', detail.departmentDirector], ['Meeting Director ID', detail.directorCustomerId],
+      ['Meeting Speaker', detail.speaker], ['Meeting Speaker ID', detail.speakerCustomerId],
       ['Meeting Attendees', detail.attendees], ['Meeting Meal Budget', detail.budgetMeal],
       ['Meeting Gift Budget', detail.budgetGift], ['Meeting Speaker Budget', detail.budgetSpeaker],
       ['Meeting Actual Meal', detail.actualMeal], ['Meeting Actual Gift', detail.actualGift],
@@ -849,7 +868,7 @@
   function exportActivityWorkbook(template, activity, XLSX) {
     if (!template?.dataBase64) throw new Error('PUBLIC_TEMPLATE_UNAVAILABLE');
     const values = [['Field', 'Value'], ['Activity ID', activity.id || ''], ['Topic', activity.topic || ''], ['Date', activity.activityDate || ''], ['Product', activity.product || ''], ['Hospital ID', activity.hospitalId || ''], ['Hospital', activity.hospital || ''], ['Department ID', activity.departmentId || ''], ['Customer ID', activity.customerId || activity.directorCustomerId || ''], ['Approval', activity.approvalStatus || '草稿'], ['Result', activity.status || '草稿'], ['Budget', number(activity.budgetMeal)+number(activity.budgetGift)+number(activity.budgetSpeaker)], ['Actual Meal', activity.actualMeal ?? null], ['Actual Gift', activity.actualGift ?? null], ['Actual Speaker', activity.actualSpeaker ?? null], ['Notes', activity.remarks || '']];
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([...values, ...meetingExportRows(activity)]), 'Public Activity');
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([...values, ...publicApplicationFields(activity), ...meetingExportRows(activity)]), 'Public Activity');
     const bytes = XLSX.write(wb, {type:'array',bookType:'xlsx'}), file = XLSX.CFB.read(new Uint8Array(bytes),{type:'array'});
     const types = packageText(file,'/[Content_Types].xml',XLSX).replace(/<(?:Default|Override)\b[^>]*macroEnabled[^>]*\/>/gi,'');
     setPackageText(file,'/[Content_Types].xml',types,XLSX);
@@ -914,11 +933,11 @@
     }
     return patch(xml, 0);
   }
-  function exportActivityWord(template, activity, XLSX) {
+  function exportActivityWord(template, activity, XLSX, attachmentFilename = applicationFilenames(activity).excel) {
     if (!template?.dataBase64) throw new Error('PUBLIC_TEMPLATE_UNAVAILABLE');
     const file = XLSX.CFB.read(new Uint8Array(arrayBufferFromBase64(template.dataBase64)),{type:'array'});
     const fields = [['Activity ID',activity.id||''],['Topic',activity.topic||''],['Date',activity.activityDate||''],['Product',activity.product||''],['Hospital ID',activity.hospitalId||''],['Hospital',activity.hospital||''],['Department ID',activity.departmentId||''],['Customer ID',activity.customerId||activity.directorCustomerId||''],['Result',activity.status||'草稿'],['Budget',number(activity.budgetMeal)+number(activity.budgetGift)+number(activity.budgetSpeaker)],['Actual Meal',activity.actualMeal??'Unknown'],['Actual Gift',activity.actualGift??'Unknown'],['Actual Speaker',activity.actualSpeaker??'Unknown'],['Notes',activity.remarks||'']];
-    const rows = [...fields, ...meetingExportRows(activity)].map(([label,value])=>'<w:tr><w:tc><w:p><w:r><w:t>'+xmlEscape(label)+'</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>'+xmlEscape(String(value ?? 'Unknown'))+'</w:t></w:r></w:p></w:tc></w:tr>').join('');
+    const rows = [...fields, ...publicApplicationFields(activity), ['Attachment', attachmentFilename], ...meetingExportRows(activity)].map(([label,value])=>'<w:tr><w:tc><w:p><w:r><w:t>'+xmlEscape(label)+'</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>'+xmlEscape(String(value ?? 'Unknown'))+'</w:t></w:r></w:p></w:tc></w:tr>').join('');
     const xml = '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Public Synthetic Activity</w:t></w:r></w:p><w:tbl>'+rows+'</w:tbl><w:sectPr/></w:body></w:document>';
     setPackageText(file,'/word/document.xml',xml,XLSX);
     return XLSX.CFB.write(file,{type:'array',fileType:'zip',compression:true});
@@ -1275,6 +1294,9 @@
         id: values.activityId,
         meetingDetails: meetingDetails.map(detail => ({...detail})),
         editingMeetingDetailId,
+        applicant: byId('activityApplicant').value,
+        budgetExecutor: byId('activityBudgetExecutor').value,
+        outputFileName: byId('activityOutputFileName').value,
         activityDate: values.activityDate,
         applicationDate: byId('activityApplicationDate').value,
         type: values.activityType,
@@ -1792,6 +1814,9 @@
       set('activityRemarks', activity.remarks);
       set('activityRequestNumber', activity.requestNumber);
       set('activitySituationExplanation', activity.situationExplanation);
+      set('activityApplicant', activity.applicant);
+      set('activityBudgetExecutor', activity.budgetExecutor);
+      set('activityOutputFileName', activity.outputFileName);
       set('activityMeetingCity', activity.meetingCity);
       set('activitySalesExplanationLine', activity.salesExplanationLine);
       byId('activitySalesExplanationLine').dataset.edited = String(Boolean(activity.salesExplanationEdited));
@@ -1891,6 +1916,7 @@
         }
       } else {
         const fields = ['activityDate', 'activityApplicationDate', 'activityProduct', 'activityTopic', 'activityOffice', 'activityHospital', 'activityHospitalCode', 'activityHospitalLevel', 'activityDepartment', 'activityDepartmentDirector', 'activitySpeaker', 'activityAttendees', 'activityBudgetMeal', 'activityBudgetGift', 'activityBudgetSpeaker', 'activityActualLocation', 'activityActualMeal', 'activityActualGift', 'activityActualSpeaker', 'activityRemarks', 'activityRequestNumber', 'activitySituationExplanation', 'activityMeetingCity'];
+        fields.push('activityApplicant', 'activityBudgetExecutor', 'activityOutputFileName');
         if (!fields.some(id => text(byId(id)?.value)) && !(byId('activitySalesExplanationLine').dataset.edited === 'true' && text(byId('activitySalesExplanationLine').value))) {
           showToast('请先填写任意活动内容再保存草稿');
           return null;
@@ -1933,13 +1959,24 @@
             if (!detail.detailId || detailIds.has(detail.detailId) || !sameMeetingScope(detail, next) ||
                 !text(detail.hospital) || !text(detail.department)) throw new Error('会议明细身份或申请范围不一致');
             detailIds.add(detail.detailId);
-            if (!detail.sourceActivityId) continue;
-            const sources = state.activities.filter(item => item.id === detail.sourceActivityId && item.id !== next.id && !item.deletedAt && displayStatus(item) !== '已取消');
-            if (sourceIds.has(detail.sourceActivityId) || sources.length !== 1 || !sameMeetingScope(sources[0], next) ||
-                JSON.stringify(meetingDetailFields(sources[0])) !== JSON.stringify(meetingDetailFields(detail))) {
-              throw new Error('会议明细来源已变更，请重新选择');
+            if (detail.sourceActivityId) {
+              const sources = state.activities.filter(item => item.id === detail.sourceActivityId && item.id !== next.id && !item.deletedAt && displayStatus(item) !== '已取消');
+              if (sourceIds.has(detail.sourceActivityId) || sources.length !== 1 || !sameMeetingScope(sources[0], next) ||
+                  JSON.stringify(meetingDetailFields(sources[0])) !== JSON.stringify(meetingDetailFields(detail))) {
+                throw new Error('会议明细来源已变更，请重新选择');
+              }
+              sourceIds.add(detail.sourceActivityId);
             }
-            sourceIds.add(detail.sourceActivityId);
+            const records = getCustomerEntities();
+            for (const [label, field] of [['departmentDirector', 'directorCustomerId'], ['speaker', 'speakerCustomerId']]) {
+              const name = text(detail[label]);
+              if (!detail[field] && (!name || state.settings.companyEmployees.some(employee => comparable(employee) === comparable(name)))) continue;
+              const matches = records.filter(person => person.customerId === detail[field]);
+              const person = matches.length === 1 ? matches[0] : null;
+              if (!person || person.active === false || Customers.customerMasterIdentity(person, records).status !== 'RESOLVED' ||
+                  !detail.hospitalId || person.hospitalId !== detail.hospitalId || !departmentIds(detail).length ||
+                  !Departments.sharesDepartment(person, detail)) throw new Error('会议明细人员身份待确认，请选择本医院和科室的稳定身份');
+            }
           }
           const contextualPeople = scopedPeople(getCustomerEntities(), next);
           [['departmentDirector', 'directorCustomerId'], ['speaker', 'speakerCustomerId']].forEach(([nameField, idField]) => {
@@ -2566,11 +2603,10 @@
       showToast(mode === 'ledger' ? '已更新 ' + parsed.ledgerRows.length + ' 条费用记录，0 条活动误导入' : '申请模板已保存；新增 ' + added + ' 条、更新 ' + updated + ' 条活动');
     }
     function makeApplicationFiles(activity, templates) {
-      const name = [text(activity.activityDate).replaceAll('-', ''), activity.product || '产品',
-        activity.type, activity.hospital || '医院'].join('-').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
+      const filenames = applicationFilenames(activity);
       return [
-        [exportActivityWord(templates.word, activity, window.XLSX), name + '.docx', 'wordprocessingml.document'],
-        [exportActivityWorkbook(templates.excel, activity, window.XLSX), name + '.xlsx', 'spreadsheetml.sheet']
+        [exportActivityWord(templates.word, activity, window.XLSX, filenames.excel), filenames.word, 'wordprocessingml.document'],
+        [exportActivityWorkbook(templates.excel, activity, window.XLSX), filenames.excel, 'spreadsheetml.sheet']
       ];
     }
     async function exportActivity(activity, files) {

@@ -32,6 +32,9 @@ async function main() {
       state.activities.push({...base, id:'A_SYN_DETAIL_SOURCE', topic:'Synthetic Source', actualMeal:0});
       activityCenterApp.openEditor({...base, topic:'Synthetic Application'});
     });
+    await page.locator('#activityApplicant').fill('Synthetic Applicant');
+    await page.locator('#activityBudgetExecutor').fill('Synthetic Executor');
+    await page.locator('#activityOutputFileName').fill('Synthetic:Request.xlsx');
     await page.click('#addActivityMeetingDetail');
     await page.selectOption('#activityMeetingSource', 'A_SYN_DETAIL_SOURCE');
     await page.click('#importActivityMeetingDetail');
@@ -53,6 +56,7 @@ async function main() {
       activityCenterApp.openActivityById(id);
       state.activities.find(item => item.id === 'A_SYN_DETAIL_SOURCE').topic = 'Synthetic Changed Source';
     }, saved.id);
+    assert.equal(await page.locator('#activityApplicant').inputValue(), 'Synthetic Applicant');
     await page.click('#exportActivityButton');
     await page.waitForFunction(() => document.body.textContent.includes('会议明细来源已变更'));
     assert.equal(downloads.length, 0);
@@ -71,14 +75,25 @@ async function main() {
     await page.click('#exportActivityButton');
     await page.waitForFunction(() => !document.getElementById('activityDialog').open);
     assert.equal(downloads.length, 2);
+    assert.deepEqual(downloads.map(item => item.suggestedFilename()).sort(), ['Synthetic_Request.docx', 'Synthetic_Request.xlsx']);
     const sheet = XLSX.read(fs.readFileSync(await downloads.find(item => item.suggestedFilename().endsWith('.xlsx')).path())).Sheets['Public Activity'];
     const fields = XLSX.utils.sheet_to_json(sheet, {header:1, defval:null});
     assert.deepEqual(fields.filter(row => row[0] === 'Detail ID').map(row => row[1]), saved.meetingDetails.map(detail => detail.detailId));
     assert.deepEqual(fields.filter(row => row[0] === 'Meeting Actual Meal').map(row => row[1]), [null, 0]);
+    assert.equal(fields.find(row => row[0] === 'Budget Executor')[1], 'Synthetic Executor');
     const archive = await JSZip.loadAsync(fs.readFileSync(await downloads.find(item => item.suggestedFilename().endsWith('.docx')).path()));
     const word = await archive.file('word/document.xml').async('string');
+    assert.ok(word.includes('Synthetic_Request.xlsx'));
     for (const detail of saved.meetingDetails) assert.ok(word.includes(detail.detailId));
     assert.equal(await page.evaluate(id => state.activities.filter(item => item.id === id).length, saved.id), 1);
+    await page.evaluate(id => {
+      const activity = state.activities.find(item => item.id === id);
+      activity.meetingDetails[0].speaker = 'Synthetic Unresolved Speaker';
+      activityCenterApp.openActivityById(id);
+    }, saved.id);
+    await page.click('#exportActivityButton');
+    await page.waitForFunction(() => document.body.textContent.includes('会议明细人员身份待确认'));
+    assert.equal(downloads.length, 2);
     console.log(JSON.stringify({status:'PASS', checks:['detail edit and draft reopen', 'stable source and duplicate rejection', 'stale source blocks export', 'failed workbook preserves draft without downloads', 'matching Word and XLSX detail IDs', 'missing versus zero', 'one application on retry']}));
   } finally {
     await browser?.close();

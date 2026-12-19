@@ -839,6 +839,9 @@
 
       <fieldset class="activity-wide">
         <legend>申请会议明细</legend>
+        <label>申请人<input id="activityApplicant" autocomplete="name"></label>
+        <label>费用执行人<input id="activityBudgetExecutor"></label>
+        <label>输出文件名<input id="activityOutputFileName" placeholder="不含扩展名"></label>
         <button type="button" id="addActivityMeetingDetail">将当前会议加入明细</button>
         <label>同范围已保存活动<select id="activityMeetingSource" data-wheel-skip></select></label>
         <button type="button" id="importActivityMeetingDetail">加入所选来源</button>
