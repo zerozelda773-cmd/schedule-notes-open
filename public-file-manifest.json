@@ -17,7 +17,7 @@
     },
     {
       "path": "activity-center.js",
-      "sha256": "302e5868c948a2744bb135ee47e036f281bccb06571d5852c6aa0b9a4adb92ab"
+      "sha256": "2b42e1a3c8f0960cf4c9cf3bf5e1947e16873ddaa1535811632ce4bcbcfe83ae"
     },
     {
       "path": "activity-draft-store.js",
@@ -353,7 +353,7 @@
     },
     {
       "path": "scripts/browser-activity-application.cjs",
-      "sha256": "0607a2838e51e9104e4b941a7d53bcf74a9254ac0b4b4e977502d368a193d65b"
+      "sha256": "9bdb903c0d405078903940f7b36cb7c2a88c94baeda018346f0c35852ad29b08"
     },
     {
       "path": "scripts/browser-backup-restore.cjs",
