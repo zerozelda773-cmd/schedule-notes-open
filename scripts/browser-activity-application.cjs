@@ -1,0 +1,88 @@
+'use strict';
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const {chromium} = require('playwright');
+const JSZip = require('jszip');
+const XLSX = require('xlsx');
+const root = path.resolve(__dirname, '..');
+const allowed = new Set(require('../build-files.json'));
+
+async function main() {
+  const server = http.createServer((req, res) => {
+    const file = new URL(req.url, 'http://localhost').pathname.slice(1) || 'index.html';
+    if (!allowed.has(file)) { res.writeHead(404).end(); return; }
+    const mime = {'.js':'text/javascript', '.html':'text/html', '.css':'text/css'};
+    res.writeHead(200, {'Content-Type':mime[path.extname(file)] || 'application/octet-stream'});
+    res.end(fs.readFileSync(path.join(root, 'dist', file)));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let browser;
+  try {
+    browser = await chromium.launch({headless:true, executablePath:process.env.CHROME_BIN || undefined});
+    const page = await browser.newPage({acceptDownloads:true, viewport:{width:390, height:844}});
+    page.setDefaultTimeout(8000);
+    await page.goto('http://127.0.0.1:' + server.address().port);
+    await page.waitForFunction(() => document.body.dataset.runtimeReady === 'true');
+    await page.click('#primaryActivityButton');
+    await page.evaluate(() => {
+      const base = {activityDate:'2030-04-15', applicationDate:'2030-04-15', type:'科室会',
+        product:'Primary Product A', hospital:'Synthetic Hospital', department:'Synthetic Department'};
+      state.activities.push({...base, id:'A_SYN_DETAIL_SOURCE', topic:'Synthetic Source', actualMeal:0});
+      activityCenterApp.openEditor({...base, topic:'Synthetic Application'});
+    });
+    await page.click('#addActivityMeetingDetail');
+    await page.selectOption('#activityMeetingSource', 'A_SYN_DETAIL_SOURCE');
+    await page.click('#importActivityMeetingDetail');
+    await page.click('#importActivityMeetingDetail');
+    const rows = page.locator('#activityMeetingDetails input[type=checkbox]');
+    assert.equal(await rows.count(), 2);
+    await page.getByRole('button', {name:'编辑该明细'}).click();
+    await page.locator('#activityTopic').evaluate(el => { el.value = 'Synthetic Revised Meeting'; el.dispatchEvent(new Event('input', {bubbles:true})); });
+    await page.click('#addActivityMeetingDetail');
+    assert.equal(await rows.count(), 2);
+    await page.locator('#activityForm [data-save-intent=draft]').click();
+    await page.waitForFunction(() => !document.getElementById('activityDialog').open);
+    const saved = await page.evaluate(() => state.activities.find(item => item.topic === 'Synthetic Revised Meeting'));
+    assert.equal(saved.meetingDetails.length, 2);
+    assert.equal(saved.meetingDetails[0].attendees, null);
+    const downloads = [];
+    page.on('download', item => downloads.push(item));
+    await page.evaluate(id => {
+      activityCenterApp.openActivityById(id);
+      state.activities.find(item => item.id === 'A_SYN_DETAIL_SOURCE').topic = 'Synthetic Changed Source';
+    }, saved.id);
+    await page.click('#exportActivityButton');
+    await page.waitForFunction(() => document.body.textContent.includes('会议明细来源已变更'));
+    assert.equal(downloads.length, 0);
+    await page.evaluate(() => { state.activities.find(item => item.id === 'A_SYN_DETAIL_SOURCE').topic = 'Synthetic Source'; });
+    await page.evaluate(() => {
+      const write = XLSX.write;
+      XLSX.write = (...args) => {
+        XLSX.write = write;
+        throw new Error('Synthetic workbook generation failure');
+      };
+    });
+    await page.click('#exportActivityButton');
+    await page.waitForFunction(() => document.body.textContent.includes('申请表准备或本地保存失败'));
+    assert.equal(downloads.length, 0);
+    assert.equal(await page.evaluate(id => state.activities.find(item => item.id === id).isDraft, saved.id), true);
+    await page.click('#exportActivityButton');
+    await page.waitForFunction(() => !document.getElementById('activityDialog').open);
+    assert.equal(downloads.length, 2);
+    const sheet = XLSX.read(fs.readFileSync(await downloads.find(item => item.suggestedFilename().endsWith('.xlsx')).path())).Sheets['Public Activity'];
+    const fields = XLSX.utils.sheet_to_json(sheet, {header:1, defval:null});
+    assert.deepEqual(fields.filter(row => row[0] === 'Detail ID').map(row => row[1]), saved.meetingDetails.map(detail => detail.detailId));
+    assert.deepEqual(fields.filter(row => row[0] === 'Meeting Actual Meal').map(row => row[1]), [null, 0]);
+    const archive = await JSZip.loadAsync(fs.readFileSync(await downloads.find(item => item.suggestedFilename().endsWith('.docx')).path()));
+    const word = await archive.file('word/document.xml').async('string');
+    for (const detail of saved.meetingDetails) assert.ok(word.includes(detail.detailId));
+    assert.equal(await page.evaluate(id => state.activities.filter(item => item.id === id).length, saved.id), 1);
+    console.log(JSON.stringify({status:'PASS', checks:['detail edit and draft reopen', 'stable source and duplicate rejection', 'stale source blocks export', 'failed workbook preserves draft without downloads', 'matching Word and XLSX detail IDs', 'missing versus zero', 'one application on retry']}));
+  } finally {
+    await browser?.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

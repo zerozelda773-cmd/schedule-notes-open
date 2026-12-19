@@ -9,7 +9,7 @@
     },
     {
       "path": ".github/workflows/public-ci.yml",
-      "sha256": "15d364cc4ae3f0bd31c47609fc418e3846ff9f6d128fdfa44c4234f0990a9c14"
+      "sha256": "17d0b0ed6c8e559d7e17a379a8885eb84978e1d5e3979e889165c6c515a5d2fa"
     },
     {
       "path": ".gitignore",
@@ -17,7 +17,7 @@
     },
     {
       "path": "activity-center.js",
-      "sha256": "5fa1c9a09bac499523182d321ab3101b6f50adf60d00b292b7da8a2d5245e332"
+      "sha256": "21ab14cc8fd2777fb71f00b2b70fe866d1bd013c8b0f3c0d95ab827e3d06e97e"
     },
     {
       "path": "activity-draft-store.js",
@@ -269,7 +269,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "f7b799acde70f430f69926773947f4b02057dca6dafc19da30b12cfdc222d605"
+      "sha256": "aa472d0acc4db73c9512930dc1e39ac98e1a787110db595c8db3bbcd90923219"
     },
     {
       "path": "LICENSE",
@@ -350,6 +350,10 @@
     {
       "path": "scripts/android-assets.cjs",
       "sha256": "cd0fb1b1f5bc44aff5b621a5c3fb8b75945017b8f87bd78da31649dceaf173e4"
+    },
+    {
+      "path": "scripts/browser-activity-application.cjs",
+      "sha256": "6f6a1b0f5f0d8db0eb8f5d0865e83a244706fdec608eb5e58cefb9496525be4c"
     },
     {
       "path": "scripts/browser-backup-restore.cjs",

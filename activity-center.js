@@ -820,10 +820,36 @@
     const contentTypesXml = packageText(packageFile, contentTypesPath, XLSX).replace(/<Override\b(?=[^>]*\bPartName="\/xl\/calcChain\.xml")[^>]*\/?\s*>/gi, '');
     setPackageText(packageFile, contentTypesPath, contentTypesXml, XLSX);
   }
+  function includedMeetingDetails(activity) {
+    return (activity.meetingDetails || []).filter(detail => detail.included !== false);
+  }
+  function sameMeetingScope(detail, activity) {
+    return Boolean(text(activity.activityDate).slice(0, 7) && text(activity.type) && text(activity.product)) &&
+      text(detail.activityDate).slice(0, 7) === text(activity.activityDate).slice(0, 7) &&
+      detail.type === activity.type && detail.product === activity.product;
+  }
+  function meetingDetailFields(activity) {
+    const fields = ['activityDate', 'type', 'product', 'topic', 'hospital', 'hospitalId',
+      'department', 'departmentId', 'attendees', 'budgetMeal', 'budgetGift', 'budgetSpeaker',
+      'actualMeal', 'actualGift', 'actualSpeaker'];
+    return Object.fromEntries(fields.map(key => [key, activity[key] ?? null]));
+  }
+  function meetingExportRows(activity) {
+    return includedMeetingDetails(activity).flatMap(detail => [
+      ['Detail ID', detail.detailId], ['Source Activity ID', detail.sourceActivityId || ''],
+      ['Meeting Date', detail.activityDate], ['Meeting Topic', detail.topic],
+      ['Meeting Hospital', detail.hospital], ['Meeting Hospital ID', detail.hospitalId],
+      ['Meeting Department', detail.department], ['Meeting Department ID', detail.departmentId],
+      ['Meeting Attendees', detail.attendees], ['Meeting Meal Budget', detail.budgetMeal],
+      ['Meeting Gift Budget', detail.budgetGift], ['Meeting Speaker Budget', detail.budgetSpeaker],
+      ['Meeting Actual Meal', detail.actualMeal], ['Meeting Actual Gift', detail.actualGift],
+      ['Meeting Actual Speaker', detail.actualSpeaker]
+    ]);
+  }
   function exportActivityWorkbook(template, activity, XLSX) {
     if (!template?.dataBase64) throw new Error('PUBLIC_TEMPLATE_UNAVAILABLE');
     const values = [['Field', 'Value'], ['Activity ID', activity.id || ''], ['Topic', activity.topic || ''], ['Date', activity.activityDate || ''], ['Product', activity.product || ''], ['Hospital ID', activity.hospitalId || ''], ['Hospital', activity.hospital || ''], ['Department ID', activity.departmentId || ''], ['Customer ID', activity.customerId || activity.directorCustomerId || ''], ['Approval', activity.approvalStatus || '草稿'], ['Result', activity.status || '草稿'], ['Budget', number(activity.budgetMeal)+number(activity.budgetGift)+number(activity.budgetSpeaker)], ['Actual Meal', activity.actualMeal ?? null], ['Actual Gift', activity.actualGift ?? null], ['Actual Speaker', activity.actualSpeaker ?? null], ['Notes', activity.remarks || '']];
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(values), 'Public Activity');
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([...values, ...meetingExportRows(activity)]), 'Public Activity');
     const bytes = XLSX.write(wb, {type:'array',bookType:'xlsx'}), file = XLSX.CFB.read(new Uint8Array(bytes),{type:'array'});
     const types = packageText(file,'/[Content_Types].xml',XLSX).replace(/<(?:Default|Override)\b[^>]*macroEnabled[^>]*\/>/gi,'');
     setPackageText(file,'/[Content_Types].xml',types,XLSX);
@@ -892,7 +918,7 @@
     if (!template?.dataBase64) throw new Error('PUBLIC_TEMPLATE_UNAVAILABLE');
     const file = XLSX.CFB.read(new Uint8Array(arrayBufferFromBase64(template.dataBase64)),{type:'array'});
     const fields = [['Activity ID',activity.id||''],['Topic',activity.topic||''],['Date',activity.activityDate||''],['Product',activity.product||''],['Hospital ID',activity.hospitalId||''],['Hospital',activity.hospital||''],['Department ID',activity.departmentId||''],['Customer ID',activity.customerId||activity.directorCustomerId||''],['Result',activity.status||'草稿'],['Budget',number(activity.budgetMeal)+number(activity.budgetGift)+number(activity.budgetSpeaker)],['Actual Meal',activity.actualMeal??'Unknown'],['Actual Gift',activity.actualGift??'Unknown'],['Actual Speaker',activity.actualSpeaker??'Unknown'],['Notes',activity.remarks||'']];
-    const rows = fields.map(([label,value])=>'<w:tr><w:tc><w:p><w:r><w:t>'+xmlEscape(label)+'</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>'+xmlEscape(String(value))+'</w:t></w:r></w:p></w:tc></w:tr>').join('');
+    const rows = [...fields, ...meetingExportRows(activity)].map(([label,value])=>'<w:tr><w:tc><w:p><w:r><w:t>'+xmlEscape(label)+'</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>'+xmlEscape(String(value ?? 'Unknown'))+'</w:t></w:r></w:p></w:tc></w:tr>').join('');
     const xml = '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Public Synthetic Activity</w:t></w:r></w:p><w:tbl>'+rows+'</w:tbl><w:sectPr/></w:body></w:document>';
     setPackageText(file,'/word/document.xml',xml,XLSX);
     return XLSX.CFB.write(file,{type:'array',fileType:'zip',compression:true});
@@ -1232,6 +1258,8 @@
       if (selectedId && !plans.some(plan => plan.id === selectedId)) control.add(new Option('原计划当前不匹配（可保留草稿）', selectedId));
       control.value = selectedId;
     }
+    let meetingDetails = [];
+    let editingMeetingDetailId = '';
     function activityValues() {
       const fields = ['activityId', 'activityDate', 'activityType', 'activityStatus', 'activityApprovalStatus', 'activityOffice', 'activityHospitalCode', 'activityHospital', 'activityHospitalLevel', 'activityDepartment', 'activityDepartmentDirector', 'activityAttendees', 'activityProduct', 'activityTopic', 'activitySpeaker', 'activityDosageForm', 'activityBudgetPerCapita', 'activityBudgetMeal', 'activityBudgetGift', 'activityBudgetSpeaker', 'activityActualLocation', 'activityActualPerCapita', 'activityActualMeal', 'activityActualGift', 'activityActualSpeaker', 'activityRemarks', 'activityRequestNumber'];
       const values = {};
@@ -1245,6 +1273,8 @@
       const inferredUnchanged = approvalControl?.dataset.inferred === 'true' && approvalControl.value === approvalControl.dataset.initialValue;
       return {
         id: values.activityId,
+        meetingDetails: meetingDetails.map(detail => ({...detail})),
+        editingMeetingDetailId,
         activityDate: values.activityDate,
         applicationDate: byId('activityApplicationDate').value,
         type: values.activityType,
@@ -1291,6 +1321,82 @@
         directorCustomerId: byId('activityDepartmentDirector').dataset.entityId || '',
         speakerCustomerId: byId('activitySpeaker').dataset.entityId || ''
       };
+    }
+    function renderMeetingDetails() {
+      const scope = activityValues();
+      const select = byId('activityMeetingSource');
+      const selected = select.value;
+      const sources = state.activities.filter(source => source.id && source.id !== scope.id &&
+        displayStatus(source) !== '已取消' && !source.deletedAt && sameMeetingScope(source, scope));
+      select.replaceChildren(new Option('请选择来源', ''), ...sources.map(source =>
+        new Option([source.activityDate, source.hospital, source.topic].filter(Boolean).join(' · '), source.id)));
+      if (sources.some(source => source.id === selected)) select.value = selected;
+      const rows = byId('activityMeetingDetails');
+      rows.replaceChildren();
+      for (const detail of meetingDetails) {
+        const row = document.createElement('div');
+        const label = document.createElement('label');
+        const included = document.createElement('input');
+        included.type = 'checkbox';
+        included.checked = detail.included !== false;
+        included.addEventListener('change', () => {
+          detail.included = included.checked;
+          renderMeetingDetails();
+          el.form.dispatchEvent(new Event('input', {bubbles:true}));
+        });
+        label.append(included, [detail.activityDate, detail.hospital, detail.department, detail.topic].filter(Boolean).join(' · '));
+        row.append(label);
+        const detach = document.createElement('button');
+        detach.type = 'button';
+        detach.textContent = '移出本次申请';
+        detach.addEventListener('click', () => {
+          if (editingMeetingDetailId) return showToast('请先保存当前会议明细');
+          meetingDetails = meetingDetails.filter(item => item.detailId !== detail.detailId);
+          renderMeetingDetails();
+          el.form.dispatchEvent(new Event('input', {bubbles:true}));
+        });
+        row.append(detach);
+        if (!detail.sourceActivityId) {
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.textContent = '编辑该明细';
+          edit.addEventListener('click', () => {
+            if (editingMeetingDetailId) return showToast('请先保存当前会议明细');
+            fillForm({...activityValues(), ...detail, editingMeetingDetailId:detail.detailId});
+            renderMeetingDetails();
+            el.form.dispatchEvent(new Event('input', {bubbles:true}));
+          });
+          row.append(edit);
+        }
+        rows.append(row);
+      }
+      const count = includedMeetingDetails(scope).length;
+      byId('activityMeetingPreview').textContent = count ? '生成申请表时将包含 ' + count + ' 条会议明细' : '未选明细时沿用单会议申请';
+    }
+    function addMeetingDetail(sourceId = '') {
+      const draft = activityValues();
+      const sources = sourceId ? state.activities.filter(item => item.id === sourceId &&
+        item.id !== draft.id && !item.deletedAt && displayStatus(item) !== '已取消') : [];
+      const source = sources.length === 1 ? sources[0] : null;
+      if (sourceId && (!source || !sameMeetingScope(source, draft))) return showToast('请选择同月份、类型及产品的有效活动');
+      if (sourceId && meetingDetails.some(detail => detail.sourceActivityId === sourceId)) return showToast('该来源已加入');
+      const input = source || draft;
+      const detail = meetingDetailFields(input);
+      if (!['activityDate', 'type', 'product', 'hospital', 'department'].every(key => text(detail[key]))) return showToast('请补全会议日期、类型、产品、医院和科室');
+      if (!source) {
+        for (const [key, id] of Object.entries({attendees:'activityAttendees', budgetMeal:'activityBudgetMeal', budgetGift:'activityBudgetGift', budgetSpeaker:'activityBudgetSpeaker'})) {
+          detail[key] = text(byId(id).value) ? number(byId(id).value) : null;
+        }
+      }
+      const previous = !sourceId && meetingDetails.find(item => item.detailId === editingMeetingDetailId);
+      const next = {...detail, detailId: previous?.detailId || 'meeting-' + uid(), sourceActivityId: sourceId, included: previous?.included !== false};
+      meetingDetails = previous ? meetingDetails.map(item => item === previous ? next : item) : [...meetingDetails, next];
+      if (!sourceId) {
+        editingMeetingDetailId = '';
+        byId('addActivityMeetingDetail').textContent = '将当前会议加入明细';
+      }
+      renderMeetingDetails();
+      el.form.dispatchEvent(new Event('input', {bubbles:true}));
     }
     function updateDerivedPreview() {
       const activity = activityValues();
@@ -1631,6 +1737,10 @@
     }
     function fillForm(activity = {}) {
       editorSeed = {...activity};
+      meetingDetails = (activity.meetingDetails || []).map(detail => ({...detail}));
+      editingMeetingDetailId = meetingDetails.some(detail => detail.detailId === activity.editingMeetingDetailId)
+        ? activity.editingMeetingDetailId : '';
+      byId('addActivityMeetingDetail').textContent = editingMeetingDetailId ? '保存当前明细' : '将当前会议加入明细';
       editorHospitalDirectory = resolveHospitalDirectory();
       renderOptions();
       const set = (id, value) => {
@@ -1691,6 +1801,7 @@
       el.deleteButton.title = '正式活动及已有引用的草稿保留历史';
       el.validation.hidden = true;
       el.validation.textContent = '';
+      renderMeetingDetails();
       el.form.querySelectorAll('[aria-invalid="true"]').forEach(field => field.removeAttribute('aria-invalid'));
       updateTemplateAvailability();
       updateHospitalLink(activity.hospitalId || '');
@@ -1769,7 +1880,7 @@
       return missing;
     }
     async function commitEditorActivity({
-      validation = 'draft'
+      validation = 'draft', prepareOutput
     } = {}) {
       if (validation === 'final') {
         const missing = missingRequiredFields();
@@ -1809,9 +1920,27 @@
         createdAt: existing?.createdAt || now,
         updatedAt: now
       };
+      if (!activity.editingMeetingDetailId) delete next.editingMeetingDetailId;
       if (!activity.approvalStatus && !existing?.approvalStatus) delete next.approvalStatus;
       if (validation === 'final') {
         try {
+          if (editingMeetingDetailId) throw new Error('请先保存当前会议明细');
+          const selected = includedMeetingDetails(next);
+          if (next.meetingDetails?.length && !selected.length) throw new Error('请至少选择一条会议明细');
+          const detailIds = new Set();
+          const sourceIds = new Set();
+          for (const detail of selected) {
+            if (!detail.detailId || detailIds.has(detail.detailId) || !sameMeetingScope(detail, next) ||
+                !text(detail.hospital) || !text(detail.department)) throw new Error('会议明细身份或申请范围不一致');
+            detailIds.add(detail.detailId);
+            if (!detail.sourceActivityId) continue;
+            const sources = state.activities.filter(item => item.id === detail.sourceActivityId && item.id !== next.id && !item.deletedAt && displayStatus(item) !== '已取消');
+            if (sourceIds.has(detail.sourceActivityId) || sources.length !== 1 || !sameMeetingScope(sources[0], next) ||
+                JSON.stringify(meetingDetailFields(sources[0])) !== JSON.stringify(meetingDetailFields(detail))) {
+              throw new Error('会议明细来源已变更，请重新选择');
+            }
+            sourceIds.add(detail.sourceActivityId);
+          }
           const contextualPeople = scopedPeople(getCustomerEntities(), next);
           [['departmentDirector', 'directorCustomerId'], ['speaker', 'speakerCustomerId']].forEach(([nameField, idField]) => {
             const name = text(next[nameField]);
@@ -1844,6 +1973,7 @@
       const nextActivities = state.activities.map(item=>item.id===next.id?next:item);
       if (!existing) nextActivities.push(next);
       let nextTasks = state.tasks;
+      if (prepareOutput) prepareOutput(next);
       if (validation === 'final' && window.ActivityTaskAdapter) nextTasks = window.ActivityTaskAdapter.syncActivityTasks(next, state.tasks).tasks;
       await persistActivityState(nextActivities, nextTasks);
       await draftUI.completed(next);
@@ -1941,6 +2071,7 @@
     }
     async function saveActivity(event) {
       event.preventDefault();
+      if (generatingApplication) return;
       let saved;
       try {
         saved = await persistEditorActivity();
@@ -2434,23 +2565,23 @@
       navigateSection('imports');
       showToast(mode === 'ledger' ? '已更新 ' + parsed.ledgerRows.length + ' 条费用记录，0 条活动误导入' : '申请模板已保存；新增 ' + added + ' 条、更新 ' + updated + ' 条活动');
     }
-    async function exportActivity(activity) {
+    function makeApplicationFiles(activity, templates) {
+      const name = [text(activity.activityDate).replaceAll('-', ''), activity.product || '产品',
+        activity.type, activity.hospital || '医院'].join('-').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
+      return [
+        [exportActivityWord(templates.word, activity, window.XLSX), name + '.docx', 'wordprocessingml.document'],
+        [exportActivityWorkbook(templates.excel, activity, window.XLSX), name + '.xlsx', 'spreadsheetml.sheet']
+      ];
+    }
+    async function exportActivity(activity, files) {
       if (!activity) return false;
       if (!hasOriginalTemplate(activity.type)) {
         showToast('当前活动类型暂无原模板，仅支持保存草稿和数据管理，暂不生成申请表。');
         return false;
       }
       try {
-        const templates = await ensureEmbeddedTemplates();
-        const next = {
-          ...activity,
-          derived: calculateDerived(activity, state.records, state.activityLedgerEntries, getHospitalDirectory(), false, false, null, getEmployeePlans())
-        };
-        const bytes = exportActivityWorkbook(templates.excel, next, window.XLSX);
-        const wordBytes = exportActivityWord(templates.word, next, window.XLSX);
-        const name = next.activityDate.replaceAll('-', '') + '-' + (next.product || '产品') + '-' + next.type + '-' + (next.hospital || '医院');
-        for (const [content, extension, mime] of [[wordBytes, '.docx', 'wordprocessingml.document'], [bytes, '.xlsx', 'spreadsheetml.sheet']]) {
-          await saveApplicationPackage(content, name + extension, 'application/vnd.openxmlformats-officedocument.' + mime);
+        for (const [content, filename, mime] of files || makeApplicationFiles(activity, await ensureEmbeddedTemplates())) {
+          await saveApplicationPackage(content, filename, 'application/vnd.openxmlformats-officedocument.' + mime);
         }
         showToast('已生成公共通用 Word 与 Excel；不包含私人业务表单');
         return true;
@@ -2459,7 +2590,9 @@
         return false;
       }
     }
+    let generatingApplication = false;
     async function generateCurrent() {
+      if (generatingApplication || formalSavePromise) return;
       const missing = missingRequiredFields();
       if (missing.length) {
         byId(missing[0][0])?.focus();
@@ -2471,16 +2604,19 @@
         showToast('当前活动类型暂无原模板，仅支持保存草稿和数据管理，暂不生成申请表。');
         return;
       }
+      generatingApplication = true;
       try {
-        await ensureEmbeddedTemplates();
-      } catch (error) {
-        showToast(error.message);
-        return;
+        const templates = await ensureEmbeddedTemplates();
+        let files;
+        const saved = await persistEditorActivity({
+          validation: 'final', prepareOutput: next => { files = makeApplicationFiles(next, templates); }
+        });
+        if (saved && (await exportActivity(saved, files))) closeEditor();
+      } catch {
+        showToast('申请表准备或本地保存失败，编辑内容已保留，请重试');
+      } finally {
+        generatingApplication = false;
       }
-      let saved;
-      try { saved = await persistEditorActivity({validation: 'final'}); }
-      catch { showToast('本地保存失败，编辑草稿已保留，请重试'); return; }
-      if (saved && (await exportActivity(saved))) closeEditor();
     }
     function addStaff() {
       const name = text(el.staffInput.value);
@@ -2670,6 +2806,14 @@
     el.form.addEventListener('submit', saveActivity);
     el.deleteButton.addEventListener('click', removeActivity);
     el.exportButton.addEventListener('click', generateCurrent);
+    byId('addActivityMeetingDetail').addEventListener('click', () => addMeetingDetail());
+    byId('importActivityMeetingDetail').addEventListener('click', () => {
+      const sourceId = byId('activityMeetingSource').value;
+      if (sourceId) addMeetingDetail(sourceId);
+    });
+    for (const id of ['activityDate', 'activityType', 'activityProduct']) {
+      byId(id).addEventListener('change', renderMeetingDetails);
+    }
     el.form.addEventListener('click', event => {
       if (event.target.closest('[data-close-activity-editor]')) {
         closeEditor();

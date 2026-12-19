@@ -52,6 +52,8 @@ jobs:
         run: node scripts/browser-product-smoke.cjs
       - name: Customer master backup fresh-storage restore and process restart
         run: node scripts/browser-backup-restore.cjs
+      - name: Activity application meeting details and public exports
+        run: node scripts/browser-activity-application.cjs
       - name: Auditable runtime source license closure
         run: node scripts/build-notices.cjs
       - name: Static source and built-output safety

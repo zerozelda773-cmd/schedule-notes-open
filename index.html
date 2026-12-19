@@ -837,6 +837,14 @@
         <label class="activity-wide">备注<textarea id="activityRemarks" rows="3"></textarea></label>
       </div></details></div></section>
 
+      <fieldset class="activity-wide">
+        <legend>申请会议明细</legend>
+        <button type="button" id="addActivityMeetingDetail">将当前会议加入明细</button>
+        <label>同范围已保存活动<select id="activityMeetingSource" data-wheel-skip></select></label>
+        <button type="button" id="importActivityMeetingDetail">加入所选来源</button>
+        <div id="activityMeetingDetails"></div>
+        <output id="activityMeetingPreview" aria-live="polite"></output>
+      </fieldset>
       <div class="dialog-actions activity-editor-actions"><span class="spacer"></span><button class="button secondary activity-desktop-cancel" type="button" data-close-activity-editor data-close-dialog>取消</button><button class="button secondary" type="submit" data-save-intent="draft">保存草稿</button><button class="button" id="exportActivityButton" type="button">保存并生成申请表</button></div>
     </form>
   </dialog>
