@@ -33,7 +33,7 @@
     },
     {
       "path": "activity-template-assets.js",
-      "sha256": "92b2979408d6cf09532cf18a304cde78eb5952a254564500dbeaf4527f5d5345"
+      "sha256": "60ed290c77efb84c4bc86e3c98e172943b821796ffd2275572e8970d04f52848"
     },
     {
       "path": "activity-ui-v2.css",
@@ -401,7 +401,7 @@
     },
     {
       "path": "scripts/generate-documents.cjs",
-      "sha256": "80a341eb4eeefa1dc439f2929510eed24bae8510ff8c90db1cf6463cb6e50baa"
+      "sha256": "fa5f491b0502ee31e7f38e0781407e3a38638a659c8c593a7f6775a3c55222d2"
     },
     {
       "path": "scripts/native-test-fixtures.cjs",
