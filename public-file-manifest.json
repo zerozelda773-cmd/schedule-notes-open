@@ -17,7 +17,7 @@
     },
     {
       "path": "activity-center.js",
-      "sha256": "be489a54fe41af4ec7d9c7e7afa45bec2fdbfa43515be6d4ca88b080de2d8afa"
+      "sha256": "302e5868c948a2744bb135ee47e036f281bccb06571d5852c6aa0b9a4adb92ab"
     },
     {
       "path": "activity-draft-store.js",
@@ -33,7 +33,7 @@
     },
     {
       "path": "activity-template-assets.js",
-      "sha256": "a072faad3719e8f1077485bd592e277409497dc120d41a2363ea32dddbf13239"
+      "sha256": "92b2979408d6cf09532cf18a304cde78eb5952a254564500dbeaf4527f5d5345"
     },
     {
       "path": "activity-ui-v2.css",
@@ -269,7 +269,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "1cb2e01a77d3b3f6aaf4699c1913df27ec9eb97021e284537ac4d1832455b82e"
+      "sha256": "87708a48af25c0f0a90dfb75b89cac83f59fc27695d859cbfaff528b4f60ef7b"
     },
     {
       "path": "LICENSE",
@@ -353,7 +353,7 @@
     },
     {
       "path": "scripts/browser-activity-application.cjs",
-      "sha256": "89bf96fe2ff7b52280fb2e224f8aade13a657c4ff5bfb936c12c126b4896b0cd"
+      "sha256": "0607a2838e51e9104e4b941a7d53bcf74a9254ac0b4b4e977502d368a193d65b"
     },
     {
       "path": "scripts/browser-backup-restore.cjs",

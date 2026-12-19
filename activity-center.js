@@ -933,11 +933,13 @@
     }
     return patch(xml, 0);
   }
-  function exportActivityWord(template, activity, XLSX, attachmentFilename = applicationFilenames(activity).excel) {
+  function exportActivityWord(template, activity, XLSX, attachmentFilename = applicationFilenames(activity).excel, includeDetails = true) {
     if (!template?.dataBase64) throw new Error('PUBLIC_TEMPLATE_UNAVAILABLE');
     const file = XLSX.CFB.read(new Uint8Array(arrayBufferFromBase64(template.dataBase64)),{type:'array'});
     const fields = [['Activity ID',activity.id||''],['Topic',activity.topic||''],['Date',activity.activityDate||''],['Product',activity.product||''],['Hospital ID',activity.hospitalId||''],['Hospital',activity.hospital||''],['Department ID',activity.departmentId||''],['Customer ID',activity.customerId||activity.directorCustomerId||''],['Result',activity.status||'草稿'],['Budget',number(activity.budgetMeal)+number(activity.budgetGift)+number(activity.budgetSpeaker)],['Actual Meal',activity.actualMeal??'Unknown'],['Actual Gift',activity.actualGift??'Unknown'],['Actual Speaker',activity.actualSpeaker??'Unknown'],['Notes',activity.remarks||'']];
-    const rows = [...fields, ...publicApplicationFields(activity), ['Attachment', attachmentFilename], ...meetingExportRows(activity)].map(([label,value])=>'<w:tr><w:tc><w:p><w:r><w:t>'+xmlEscape(label)+'</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>'+xmlEscape(String(value ?? 'Unknown'))+'</w:t></w:r></w:p></w:tc></w:tr>').join('');
+    const attachment = attachmentFilename ? [['Attachment', attachmentFilename]] : [];
+    const details = includeDetails ? meetingExportRows(activity) : [];
+    const rows = [...fields, ...publicApplicationFields(activity), ...attachment, ...details].map(([label,value])=>'<w:tr><w:tc><w:p><w:r><w:t>'+xmlEscape(label)+'</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>'+xmlEscape(String(value ?? 'Unknown'))+'</w:t></w:r></w:p></w:tc></w:tr>').join('');
     const xml = '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Public Synthetic Activity</w:t></w:r></w:p><w:tbl>'+rows+'</w:tbl><w:sectPr/></w:body></w:document>';
     setPackageText(file,'/word/document.xml',xml,XLSX);
     return XLSX.CFB.write(file,{type:'array',fileType:'zip',compression:true});
@@ -1249,11 +1251,13 @@
       const today = dateKey();
       return today.startsWith(scopeMonth() + '-') ? today : scopeMonth() + '-01';
     }
-    function hasOriginalTemplate(type) {
-      return ['内训会', '科室会'].includes(text(type));
+    function supportsApplicationOutput(type) {
+      return ['内训会', '科室会', '病例收集'].includes(text(type));
     }
     function updateTemplateAvailability(notify = false) {
-      const supported = hasOriginalTemplate(byId('activityType')?.value);
+      const type = byId('activityType')?.value;
+      const supported = supportsApplicationOutput(type);
+      byId('activityCaseOutputField').hidden = type !== '病例收集';
       if (el.templateNotice) el.templateNotice.hidden = supported;
       if (el.exportButton) {
         el.exportButton.disabled = !supported;
@@ -1297,6 +1301,7 @@
         applicant: byId('activityApplicant').value,
         budgetExecutor: byId('activityBudgetExecutor').value,
         outputFileName: byId('activityOutputFileName').value,
+        caseOutput: values.activityType === '病例收集' ? byId('activityCaseOutput').value : '',
         activityDate: values.activityDate,
         applicationDate: byId('activityApplicationDate').value,
         type: values.activityType,
@@ -1817,6 +1822,7 @@
       set('activityApplicant', activity.applicant);
       set('activityBudgetExecutor', activity.budgetExecutor);
       set('activityOutputFileName', activity.outputFileName);
+      set('activityCaseOutput', activity.caseOutput);
       set('activityMeetingCity', activity.meetingCity);
       set('activitySalesExplanationLine', activity.salesExplanationLine);
       byId('activitySalesExplanationLine').dataset.edited = String(Boolean(activity.salesExplanationEdited));
@@ -2010,7 +2016,7 @@
       const nextActivities = state.activities.map(item=>item.id===next.id?next:item);
       if (!existing) nextActivities.push(next);
       let nextTasks = state.tasks;
-      if (prepareOutput) prepareOutput(next);
+      if (prepareOutput) await prepareOutput(next);
       if (validation === 'final' && window.ActivityTaskAdapter) nextTasks = window.ActivityTaskAdapter.syncActivityTasks(next, state.tasks).tasks;
       await persistActivityState(nextActivities, nextTasks);
       await draftUI.completed(next);
@@ -2604,14 +2610,24 @@
     }
     function makeApplicationFiles(activity, templates) {
       const filenames = applicationFilenames(activity);
-      return [
-        [exportActivityWord(templates.word, activity, window.XLSX, filenames.excel), filenames.word, 'wordprocessingml.document'],
-        [exportActivityWorkbook(templates.excel, activity, window.XLSX), filenames.excel, 'spreadsheetml.sheet']
-      ];
+      const isCase = activity.type === '病例收集';
+      const inlineWord = isCase && activity.caseOutput === 'word-inline';
+      if (isCase && !inlineWord && activity.caseOutput !== 'word-excel') throw new Error('请选择病例申请输出方式');
+      // A single case may use the same validated fields as the parent application.
+      const documentActivity = isCase && !includedMeetingDetails(activity).length
+        ? {...activity, meetingDetails:[{...meetingDetailFields(activity), detailId:activity.id}]}
+        : activity;
+      const word = exportActivityWord(templates.word, documentActivity, window.XLSX,
+        inlineWord ? null : filenames.excel, !isCase || inlineWord);
+      const files = [[word, filenames.word, 'wordprocessingml.document']];
+      if (!inlineWord) {
+        files.push([exportActivityWorkbook(templates.excel, documentActivity, window.XLSX), filenames.excel, 'spreadsheetml.sheet']);
+      }
+      return files;
     }
     async function exportActivity(activity, files) {
       if (!activity) return false;
-      if (!hasOriginalTemplate(activity.type)) {
+      if (!supportsApplicationOutput(activity.type)) {
         showToast('当前活动类型暂无原模板，仅支持保存草稿和数据管理，暂不生成申请表。');
         return false;
       }
@@ -2619,7 +2635,8 @@
         for (const [content, filename, mime] of files || makeApplicationFiles(activity, await ensureEmbeddedTemplates())) {
           await saveApplicationPackage(content, filename, 'application/vnd.openxmlformats-officedocument.' + mime);
         }
-        showToast('已生成公共通用 Word 与 Excel；不包含私人业务表单');
+        showToast(activity.type === '病例收集' && activity.caseOutput === 'word-inline'
+          ? '已生成含病例明细的公共通用 Word' : '已生成公共通用 Word 与 Excel');
         return true;
       } catch (error) {
         showToast(error.message);
@@ -2636,16 +2653,25 @@
         return;
       }
       const draft = activityValues();
-      if (!hasOriginalTemplate(draft.type)) {
+      if (!supportsApplicationOutput(draft.type)) {
         showToast('当前活动类型暂无原模板，仅支持保存草稿和数据管理，暂不生成申请表。');
+        return;
+      }
+      if (draft.type === '病例收集' && !['word-inline', 'word-excel'].includes(draft.caseOutput)) {
+        byId('activityCaseOutput').focus();
+        showToast('请选择病例申请输出方式');
         return;
       }
       generatingApplication = true;
       try {
-        const templates = await ensureEmbeddedTemplates();
         let files;
         const saved = await persistEditorActivity({
-          validation: 'final', prepareOutput: next => { files = makeApplicationFiles(next, templates); }
+          validation: 'final', prepareOutput: async next => {
+            const inline = next.type === '病例收集' && next.caseOutput === 'word-inline';
+            const templates = inline
+              ? await window.ActivityTemplateAssets.load({wordOnly:true}) : await ensureEmbeddedTemplates();
+            files = makeApplicationFiles(next, templates);
+          }
         });
         if (saved && (await exportActivity(saved, files))) closeEditor();
       } catch {

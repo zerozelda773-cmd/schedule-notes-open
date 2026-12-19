@@ -94,7 +94,49 @@ async function main() {
     await page.click('#exportActivityButton');
     await page.waitForFunction(() => document.body.textContent.includes('会议明细人员身份待确认'));
     assert.equal(downloads.length, 2);
-    console.log(JSON.stringify({status:'PASS', checks:['detail edit and draft reopen', 'stable source and duplicate rejection', 'stale source blocks export', 'failed workbook preserves draft without downloads', 'matching Word and XLSX detail IDs', 'missing versus zero', 'one application on retry']}));
+    await page.evaluate(() => activityCenterApp.openEditor({
+      activityDate:'2030-04-15', applicationDate:'2030-04-15', type:'病例收集',
+      product:'Primary Product A', hospital:'Synthetic Hospital', department:'Synthetic Department',
+      topic:'Synthetic Case Application'
+    }));
+    assert.equal(await page.locator('#activityApplicant').inputValue(), '');
+    assert.equal(await page.locator('#activityBudgetExecutor').inputValue(), '');
+    await page.click('#exportActivityButton');
+    await page.waitForFunction(() => document.body.textContent.includes('请选择病例申请输出方式'));
+    assert.equal(downloads.length, 2);
+    await page.locator('#activityOutputFileName').fill('Synthetic Case');
+    await page.click('#addActivityMeetingDetail');
+    await page.selectOption('#activityCaseOutput', 'word-inline');
+    let excelRequests = 0;
+    await page.route('**/department-meeting.xlsx', route => { excelRequests++; return route.abort(); });
+    await page.click('#exportActivityButton');
+    await page.waitForFunction(() => !document.getElementById('activityDialog').open);
+    assert.equal(excelRequests, 0);
+    assert.equal(downloads.length, 3);
+    const inlineZip = await JSZip.loadAsync(fs.readFileSync(await downloads[2].path()));
+    const inline = await inlineZip.file('word/document.xml').async('string');
+    const caseRecord = await page.evaluate(() => state.activities.find(item => item.topic === 'Synthetic Case Application'));
+    const caseDetailId = caseRecord.meetingDetails[0].detailId;
+    assert.equal(caseRecord.caseOutput, 'word-inline');
+    assert.ok(inline.includes(caseDetailId));
+    assert.ok(!inline.includes('Synthetic Case.xlsx'));
+    await page.unroute('**/department-meeting.xlsx');
+    await page.evaluate(id => activityCenterApp.openActivityById(id), caseRecord.id);
+    assert.equal(await page.locator('#activityCaseOutput').inputValue(), 'word-inline');
+    await page.selectOption('#activityCaseOutput', 'word-excel');
+    await page.click('#exportActivityButton');
+    await page.waitForFunction(() => !document.getElementById('activityDialog').open);
+    assert.equal(downloads.length, 5);
+    const bundle = downloads.slice(3);
+    const attachment = bundle.find(item => item.suggestedFilename().endsWith('.xlsx'));
+    const cover = bundle.find(item => item.suggestedFilename().endsWith('.docx'));
+    const coverZip = await JSZip.loadAsync(fs.readFileSync(await cover.path()));
+    const coverXml = await coverZip.file('word/document.xml').async('string');
+    assert.ok(coverXml.includes(attachment.suggestedFilename()));
+    assert.ok(!coverXml.includes(caseDetailId));
+    const caseSheet = XLSX.read(fs.readFileSync(await attachment.path())).Sheets['Public Activity'];
+    assert.ok(XLSX.utils.sheet_to_json(caseSheet, {header:1}).some(row => row[0] === 'Detail ID' && row[1] === caseDetailId));
+    console.log(JSON.stringify({status:'PASS', checks:['meeting exports preserved', 'detail edit and draft reopen', 'source and identity rejection', 'failed workbook preserves draft', 'missing versus zero', 'manual fields stay blank', 'case requires explicit mode', 'case Word-only with inline details and no Excel fetch', 'case Word with exact Excel attachment reference and details', 'case mode survives reopen']}));
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));
