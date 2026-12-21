@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   scoped-public-gates:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -52,13 +52,15 @@ jobs:
         run: node scripts/browser-product-smoke.cjs
       - name: Customer master backup fresh-storage restore and process restart
         run: node scripts/browser-backup-restore.cjs
+      - name: Activity application meeting details and public exports
+        run: node scripts/browser-activity-application.cjs
       - name: Auditable runtime source license closure
         run: node scripts/build-notices.cjs
       - name: Static source and built-output safety
         run: node scripts/public-safety.cjs
   full-product-equivalence:
     needs: scoped-public-gates
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -75,7 +77,7 @@ jobs:
 
   android-public-test-build:
     needs: scoped-public-gates
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

@@ -820,10 +820,55 @@
     const contentTypesXml = packageText(packageFile, contentTypesPath, XLSX).replace(/<Override\b(?=[^>]*\bPartName="\/xl\/calcChain\.xml")[^>]*\/?\s*>/gi, '');
     setPackageText(packageFile, contentTypesPath, contentTypesXml, XLSX);
   }
+  function includedMeetingDetails(activity) {
+    return (activity.meetingDetails || []).filter(detail => detail.included !== false);
+  }
+  function sameMeetingScope(detail, activity) {
+    return Boolean(text(activity.activityDate).slice(0, 7) && text(activity.type) && text(activity.product)) &&
+      text(detail.activityDate).slice(0, 7) === text(activity.activityDate).slice(0, 7) &&
+      detail.type === activity.type && detail.product === activity.product;
+  }
+  function meetingDetailFields(activity) {
+    const fields = ['activityDate', 'type', 'product', 'topic', 'hospital', 'hospitalId',
+      'department', 'departmentId', 'departmentDirector', 'directorCustomerId', 'speaker', 'speakerCustomerId',
+      'attendees', 'budgetMeal', 'budgetGift', 'budgetSpeaker',
+      'actualMeal', 'actualGift', 'actualSpeaker'];
+    return {...Object.fromEntries(fields.map(key => [key, activity[key] ?? null])),
+      departmentIds: departmentIds(activity)};
+  }
+  function publicApplicationFields(activity) {
+    return [['Applicant', activity.applicant || ''], ['Budget Executor', activity.budgetExecutor || ''],
+      ['Application Date', activity.applicationDate || ''], ['Meeting City', activity.meetingCity || ''],
+      ['Situation Explanation', activity.situationExplanation || '']];
+  }
+  function applicationFilenames(activity) {
+    const fallback = [text(activity.activityDate).replaceAll('-', ''), activity.product || '产品',
+      activity.type, activity.hospital || '医院'].filter(Boolean).join('-');
+    const base = (text(activity.outputFileName) || fallback)
+      .replace(/(?:\.(?:docx|xlsx))+$/i, '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+      .replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 120);
+    const safeBase = !base || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(base)
+      ? '活动申请-' + (base || '表') : base;
+    return {word:safeBase + '.docx', excel:safeBase + '.xlsx'};
+  }
+  function meetingExportRows(activity) {
+    return includedMeetingDetails(activity).flatMap(detail => [
+      ['Detail ID', detail.detailId], ['Source Activity ID', detail.sourceActivityId || ''],
+      ['Meeting Date', detail.activityDate], ['Meeting Topic', detail.topic],
+      ['Meeting Hospital', detail.hospital], ['Meeting Hospital ID', detail.hospitalId],
+      ['Meeting Department', detail.department], ['Meeting Department ID', detail.departmentId],
+      ['Meeting Director', detail.departmentDirector], ['Meeting Director ID', detail.directorCustomerId],
+      ['Meeting Speaker', detail.speaker], ['Meeting Speaker ID', detail.speakerCustomerId],
+      ['Meeting Attendees', detail.attendees], ['Meeting Meal Budget', detail.budgetMeal],
+      ['Meeting Gift Budget', detail.budgetGift], ['Meeting Speaker Budget', detail.budgetSpeaker],
+      ['Meeting Actual Meal', detail.actualMeal], ['Meeting Actual Gift', detail.actualGift],
+      ['Meeting Actual Speaker', detail.actualSpeaker]
+    ]);
+  }
   function exportActivityWorkbook(template, activity, XLSX) {
     if (!template?.dataBase64) throw new Error('PUBLIC_TEMPLATE_UNAVAILABLE');
     const values = [['Field', 'Value'], ['Activity ID', activity.id || ''], ['Topic', activity.topic || ''], ['Date', activity.activityDate || ''], ['Product', activity.product || ''], ['Hospital ID', activity.hospitalId || ''], ['Hospital', activity.hospital || ''], ['Department ID', activity.departmentId || ''], ['Customer ID', activity.customerId || activity.directorCustomerId || ''], ['Approval', activity.approvalStatus || '草稿'], ['Result', activity.status || '草稿'], ['Budget', number(activity.budgetMeal)+number(activity.budgetGift)+number(activity.budgetSpeaker)], ['Actual Meal', activity.actualMeal ?? null], ['Actual Gift', activity.actualGift ?? null], ['Actual Speaker', activity.actualSpeaker ?? null], ['Notes', activity.remarks || '']];
-    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(values), 'Public Activity');
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([...values, ...publicApplicationFields(activity), ...meetingExportRows(activity)]), 'Public Activity');
     const bytes = XLSX.write(wb, {type:'array',bookType:'xlsx'}), file = XLSX.CFB.read(new Uint8Array(bytes),{type:'array'});
     const types = packageText(file,'/[Content_Types].xml',XLSX).replace(/<(?:Default|Override)\b[^>]*macroEnabled[^>]*\/>/gi,'');
     setPackageText(file,'/[Content_Types].xml',types,XLSX);
@@ -888,11 +933,13 @@
     }
     return patch(xml, 0);
   }
-  function exportActivityWord(template, activity, XLSX) {
+  function exportActivityWord(template, activity, XLSX, attachmentFilename = applicationFilenames(activity).excel, includeDetails = true) {
     if (!template?.dataBase64) throw new Error('PUBLIC_TEMPLATE_UNAVAILABLE');
     const file = XLSX.CFB.read(new Uint8Array(arrayBufferFromBase64(template.dataBase64)),{type:'array'});
     const fields = [['Activity ID',activity.id||''],['Topic',activity.topic||''],['Date',activity.activityDate||''],['Product',activity.product||''],['Hospital ID',activity.hospitalId||''],['Hospital',activity.hospital||''],['Department ID',activity.departmentId||''],['Customer ID',activity.customerId||activity.directorCustomerId||''],['Result',activity.status||'草稿'],['Budget',number(activity.budgetMeal)+number(activity.budgetGift)+number(activity.budgetSpeaker)],['Actual Meal',activity.actualMeal??'Unknown'],['Actual Gift',activity.actualGift??'Unknown'],['Actual Speaker',activity.actualSpeaker??'Unknown'],['Notes',activity.remarks||'']];
-    const rows = fields.map(([label,value])=>'<w:tr><w:tc><w:p><w:r><w:t>'+xmlEscape(label)+'</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>'+xmlEscape(String(value))+'</w:t></w:r></w:p></w:tc></w:tr>').join('');
+    const attachment = attachmentFilename ? [['Attachment', attachmentFilename]] : [];
+    const details = includeDetails ? meetingExportRows(activity) : [];
+    const rows = [...fields, ...publicApplicationFields(activity), ...attachment, ...details].map(([label,value])=>'<w:tr><w:tc><w:p><w:r><w:t>'+xmlEscape(label)+'</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>'+xmlEscape(String(value ?? 'Unknown'))+'</w:t></w:r></w:p></w:tc></w:tr>').join('');
     const xml = '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Public Synthetic Activity</w:t></w:r></w:p><w:tbl>'+rows+'</w:tbl><w:sectPr/></w:body></w:document>';
     setPackageText(file,'/word/document.xml',xml,XLSX);
     return XLSX.CFB.write(file,{type:'array',fileType:'zip',compression:true});
@@ -1204,11 +1251,13 @@
       const today = dateKey();
       return today.startsWith(scopeMonth() + '-') ? today : scopeMonth() + '-01';
     }
-    function hasOriginalTemplate(type) {
-      return ['内训会', '科室会'].includes(text(type));
+    function supportsApplicationOutput(type) {
+      return ['内训会', '科室会', '病例收集'].includes(text(type));
     }
     function updateTemplateAvailability(notify = false) {
-      const supported = hasOriginalTemplate(byId('activityType')?.value);
+      const type = byId('activityType')?.value;
+      const supported = supportsApplicationOutput(type);
+      byId('activityCaseOutputField').hidden = type !== '病例收集';
       if (el.templateNotice) el.templateNotice.hidden = supported;
       if (el.exportButton) {
         el.exportButton.disabled = !supported;
@@ -1232,6 +1281,22 @@
       if (selectedId && !plans.some(plan => plan.id === selectedId)) control.add(new Option('原计划当前不匹配（可保留草稿）', selectedId));
       control.value = selectedId;
     }
+    let meetingDetails = [];
+    let editingMeetingDetailId = '';
+    let applicationBeforeDetailEdit = null;
+    const detailFieldControls = new Set(['activityDate', 'activityHospital', 'activityDepartment',
+      'activityDepartmentDirector', 'activitySpeaker', 'activityAttendees', 'activityTopic',
+      'activityBudgetMeal', 'activityBudgetGift', 'activityBudgetSpeaker',
+      'activityActualMeal', 'activityActualGift', 'activityActualSpeaker']);
+    const lockedParentControls = new Map();
+    const referenceControls = {hospitalId:'activityHospital', departmentId:'activityDepartment',
+      directorCustomerId:'activityDepartmentDirector', speakerCustomerId:'activitySpeaker'};
+    function applicationSnapshot() {
+      const visible = activityValues();
+      if (!applicationBeforeDetailEdit) return {...editorSeed, ...visible};
+      return {...applicationBeforeDetailEdit, meetingDetails:visible.meetingDetails, editingMeetingDetailId,
+        meetingDetailDraft:captureMeetingDetailFields(visible)};
+    }
     function activityValues() {
       const fields = ['activityId', 'activityDate', 'activityType', 'activityStatus', 'activityApprovalStatus', 'activityOffice', 'activityHospitalCode', 'activityHospital', 'activityHospitalLevel', 'activityDepartment', 'activityDepartmentDirector', 'activityAttendees', 'activityProduct', 'activityTopic', 'activitySpeaker', 'activityDosageForm', 'activityBudgetPerCapita', 'activityBudgetMeal', 'activityBudgetGift', 'activityBudgetSpeaker', 'activityActualLocation', 'activityActualPerCapita', 'activityActualMeal', 'activityActualGift', 'activityActualSpeaker', 'activityRemarks', 'activityRequestNumber'];
       const values = {};
@@ -1245,6 +1310,12 @@
       const inferredUnchanged = approvalControl?.dataset.inferred === 'true' && approvalControl.value === approvalControl.dataset.initialValue;
       return {
         id: values.activityId,
+        meetingDetails: meetingDetails.map(detail => ({...detail})),
+        editingMeetingDetailId,
+        applicant: byId('activityApplicant').value,
+        budgetExecutor: byId('activityBudgetExecutor').value,
+        outputFileName: byId('activityOutputFileName').value,
+        caseOutput: values.activityType === '病例收集' ? byId('activityCaseOutput').value : '',
         activityDate: values.activityDate,
         applicationDate: byId('activityApplicationDate').value,
         type: values.activityType,
@@ -1291,6 +1362,94 @@
         directorCustomerId: byId('activityDepartmentDirector').dataset.entityId || '',
         speakerCustomerId: byId('activitySpeaker').dataset.entityId || ''
       };
+    }
+    function renderMeetingDetails() {
+      const scope = applicationBeforeDetailEdit || activityValues();
+      const select = byId('activityMeetingSource');
+      const selected = select.value;
+      const sources = state.activities.filter(source => source.id && source.id !== scope.id &&
+        displayStatus(source) !== '已取消' && !source.deletedAt && sameMeetingScope(source, scope));
+      select.replaceChildren(new Option('请选择来源', ''), ...sources.map(source =>
+        new Option([source.activityDate, source.hospital, source.topic].filter(Boolean).join(' · '), source.id)));
+      if (sources.some(source => source.id === selected)) select.value = selected;
+      const rows = byId('activityMeetingDetails');
+      rows.replaceChildren();
+      for (const detail of meetingDetails) {
+        const row = document.createElement('div');
+        const label = document.createElement('label');
+        const included = document.createElement('input');
+        included.type = 'checkbox';
+        included.checked = detail.included !== false;
+        included.addEventListener('change', () => {
+          detail.included = included.checked;
+          renderMeetingDetails();
+          el.form.dispatchEvent(new Event('input', {bubbles:true}));
+        });
+        label.append(included, [detail.activityDate, detail.hospital, detail.department, detail.topic].filter(Boolean).join(' · '));
+        row.append(label);
+        const detach = document.createElement('button');
+        detach.type = 'button';
+        detach.textContent = '移出本次申请';
+        detach.addEventListener('click', () => {
+          if (editingMeetingDetailId) return showToast('请先保存当前会议明细');
+          meetingDetails = meetingDetails.filter(item => item.detailId !== detail.detailId);
+          renderMeetingDetails();
+          el.form.dispatchEvent(new Event('input', {bubbles:true}));
+        });
+        row.append(detach);
+        if (!detail.sourceActivityId) {
+          const edit = document.createElement('button');
+          edit.type = 'button';
+          edit.textContent = '编辑该明细';
+          edit.addEventListener('click', () => {
+            if (editingMeetingDetailId) return showToast('请先保存当前会议明细');
+            const reliable = Object.values(referenceControls).filter(id => byId(id).dataset.reliableIdentity === 'true');
+            fillForm({...applicationSnapshot(), editingMeetingDetailId:detail.detailId,
+              meetingDetailDraft:detail, meetingParentReferences:reliable});
+            renderMeetingDetails();
+            byId('activityTopic').dispatchEvent(new Event('input', {bubbles:true}));
+          });
+          row.append(edit);
+        }
+        rows.append(row);
+      }
+      const count = includedMeetingDetails({meetingDetails}).length;
+      byId('activityMeetingPreview').textContent = count ? '生成申请表时将包含 ' + count + ' 条会议明细' : '未选明细时沿用单会议申请';
+    }
+    function captureMeetingDetailFields(activity) {
+      const detail = meetingDetailFields(activity);
+      for (const [key, id] of Object.entries({attendees:'activityAttendees', budgetMeal:'activityBudgetMeal', budgetGift:'activityBudgetGift', budgetSpeaker:'activityBudgetSpeaker'})) {
+        detail[key] = text(byId(id).value) ? number(byId(id).value) : null;
+      }
+      return detail;
+    }
+    function addMeetingDetail(sourceId = '') {
+      if (sourceId && editingMeetingDetailId) return showToast('请先保存当前会议明细');
+      const draft = activityValues();
+      const sources = sourceId ? state.activities.filter(item => item.id === sourceId &&
+        item.id !== draft.id && !item.deletedAt && displayStatus(item) !== '已取消') : [];
+      const source = sources.length === 1 ? sources[0] : null;
+      if (sourceId && (!source || !sameMeetingScope(source, draft))) return showToast('请选择同月份、类型及产品的有效活动');
+      if (sourceId && meetingDetails.some(detail => detail.sourceActivityId === sourceId)) return showToast('该来源已加入');
+      const input = source || draft;
+      const detail = source ? meetingDetailFields(input) : captureMeetingDetailFields(input);
+      if (!['activityDate', 'type', 'product', 'hospital', 'department'].every(key => text(detail[key]))) return showToast('请补全会议日期、类型、产品、医院和科室');
+      const previous = !sourceId && meetingDetails.find(item => item.detailId === editingMeetingDetailId);
+      if (previous && !sameMeetingScope(detail, applicationBeforeDetailEdit)) return showToast('会议明细必须与申请的月份、类型和产品一致');
+      const next = {...detail, detailId: previous?.detailId || 'meeting-' + uid(), sourceActivityId: sourceId, included: previous?.included !== false};
+      meetingDetails = previous ? meetingDetails.map(item => item === previous ? next : item) : [...meetingDetails, next];
+      if (previous) {
+        const {meetingParentReferences, ...application} = applicationBeforeDetailEdit;
+        fillForm({...application, meetingDetails}, {restoreApplication:true});
+        for (const id of Object.values(referenceControls)) {
+          byId(id).dataset.reliableIdentity = String(meetingParentReferences?.includes(id) === true);
+        }
+      } else if (!sourceId) {
+        editingMeetingDetailId = '';
+        byId('addActivityMeetingDetail').textContent = '将当前会议加入明细';
+      }
+      renderMeetingDetails();
+      byId('activityTopic').dispatchEvent(new Event('input', {bubbles:true}));
     }
     function updateDerivedPreview() {
       const activity = activityValues();
@@ -1629,8 +1788,17 @@
         if (currentProduct) productSelect.value = currentProduct;
       }
     }
-    function fillForm(activity = {}) {
-      editorSeed = {...activity};
+    function fillForm(activity = {}, {restoreApplication = false} = {}) {
+      for (const [control, disabled] of lockedParentControls) control.disabled = disabled;
+      lockedParentControls.clear();
+      const {editingMeetingDetailId: detailId, meetingDetailDraft, meetingParentReferences, ...application} = activity;
+      editorSeed = {...application};
+      meetingDetails = (application.meetingDetails || []).map(detail => ({...detail}));
+      const detail = meetingDetails.find(item => item.detailId === detailId && !item.sourceActivityId);
+      editingMeetingDetailId = detail?.detailId || '';
+      applicationBeforeDetailEdit = detail ? {...application, meetingParentReferences} : null;
+      activity = detail ? {...application, ...meetingDetailFields(meetingDetailDraft || detail)} : application;
+      byId('addActivityMeetingDetail').textContent = editingMeetingDetailId ? '保存当前明细' : '将当前会议加入明细';
       editorHospitalDirectory = resolveHospitalDirectory();
       renderOptions();
       const set = (id, value) => {
@@ -1664,16 +1832,16 @@
       set('activityHospitalLevel', activity.hospitalLevel);
       set('activityDepartment', activity.department);
       set('activityDepartmentDirector', activity.departmentDirector);
-      set('activityAttendees', activity.attendees || '');
+      set('activityAttendees', activity.attendees);
       const defaultProduct = activity.product || '';
       set('activityProduct', defaultProduct);
       set('activityTopic', activity.id ? activity.topic ?? '' : activity.topic || PRODUCT_TOPICS[defaultProduct] || '');
       set('activitySpeaker', activity.speaker);
       set('activityDosageForm', activity.dosageForm);
       set('activityBudgetPerCapita', activity.budgetPerCapita || '');
-      set('activityBudgetMeal', activity.budgetMeal || '');
-      set('activityBudgetGift', activity.budgetGift || '');
-      set('activityBudgetSpeaker', activity.budgetSpeaker || '');
+      set('activityBudgetMeal', activity.budgetMeal);
+      set('activityBudgetGift', activity.budgetGift);
+      set('activityBudgetSpeaker', activity.budgetSpeaker);
       set('activityActualLocation', activity.actualLocation);
       set('activityActualPerCapita', activity.actualPerCapita ?? '');
       set('activityActualMeal', activity.actualMeal ?? '');
@@ -1682,6 +1850,10 @@
       set('activityRemarks', activity.remarks);
       set('activityRequestNumber', activity.requestNumber);
       set('activitySituationExplanation', activity.situationExplanation);
+      set('activityApplicant', activity.applicant);
+      set('activityBudgetExecutor', activity.budgetExecutor);
+      set('activityOutputFileName', activity.outputFileName);
+      set('activityCaseOutput', activity.caseOutput);
       set('activityMeetingCity', activity.meetingCity);
       set('activitySalesExplanationLine', activity.salesExplanationLine);
       byId('activitySalesExplanationLine').dataset.edited = String(Boolean(activity.salesExplanationEdited));
@@ -1691,12 +1863,35 @@
       el.deleteButton.title = '正式活动及已有引用的草稿保留历史';
       el.validation.hidden = true;
       el.validation.textContent = '';
+      renderMeetingDetails();
       el.form.querySelectorAll('[aria-invalid="true"]').forEach(field => field.removeAttribute('aria-invalid'));
       updateTemplateAvailability();
-      updateHospitalLink(activity.hospitalId || '');
+      if (restoreApplication) {
+        // The application already has its own confirmed fields. This is a
+        // detail-to-parent transition, not a new hospital selection.
+        byId('activityHospital').dataset.confirmedLabel = activity.hospitalId ? activity.hospital || '' : '';
+        byId('activityHospitalLevel').dataset.sourceEvidence = JSON.stringify(activity.hospitalGradeEvidence || null);
+        closeDirectoryCandidates('activityDepartment');
+      } else {
+        updateHospitalLink(activity.hospitalId || '');
+        if (!editingMeetingDetailId && activity.id && activity.hospitalLevel != null) {
+          const level = byId('activityHospitalLevel');
+          level.value = activity.hospitalLevel;
+          delete level.dataset.activityAutofilled;
+          level.dataset.sourceEvidence = JSON.stringify(activity.hospitalGradeEvidence || null);
+        }
+      }
       renderSourcePlanOptions(activity.planRecordId || '');
       updateDerivedPreview();
       syncWheelTriggers();
+      if (editingMeetingDetailId) {
+        for (const control of el.form.querySelectorAll('input[id],select[id],textarea[id]')) {
+          if (detailFieldControls.has(control.id)) continue;
+          lockedParentControls.set(control, control.disabled);
+          control.disabled = true;
+        }
+        syncWheelTriggers();
+      }
     }
     function ensureCustomerProfile(name, activity, role, {explicitCreate = false} = {}) {
       const person = text(name);
@@ -1744,6 +1939,7 @@
       return true;
     }
     function createCustomerFromEditor(role) {
+      if (editingMeetingDetailId) return showToast('请先保存当前会议明细');
       if (!byId('activityId').value || !state.activities.some(a=>a.id===byId('activityId').value)) return showToast('请先成功创建活动，再建立正式人员关系');
       const activity = activityValues();
       const isDirector = role === 'director';
@@ -1769,8 +1965,12 @@
       return missing;
     }
     async function commitEditorActivity({
-      validation = 'draft'
+      validation = 'draft', prepareOutput
     } = {}) {
+      if (editingMeetingDetailId) {
+        showToast('请先保存当前会议明细');
+        return null;
+      }
       if (validation === 'final') {
         const missing = missingRequiredFields();
         if (missing.length) {
@@ -1780,6 +1980,7 @@
         }
       } else {
         const fields = ['activityDate', 'activityApplicationDate', 'activityProduct', 'activityTopic', 'activityOffice', 'activityHospital', 'activityHospitalCode', 'activityHospitalLevel', 'activityDepartment', 'activityDepartmentDirector', 'activitySpeaker', 'activityAttendees', 'activityBudgetMeal', 'activityBudgetGift', 'activityBudgetSpeaker', 'activityActualLocation', 'activityActualMeal', 'activityActualGift', 'activityActualSpeaker', 'activityRemarks', 'activityRequestNumber', 'activitySituationExplanation', 'activityMeetingCity'];
+        fields.push('activityApplicant', 'activityBudgetExecutor', 'activityOutputFileName');
         if (!fields.some(id => text(byId(id)?.value)) && !(byId('activitySalesExplanationLine').dataset.edited === 'true' && text(byId('activitySalesExplanationLine').value))) {
           showToast('请先填写任意活动内容再保存草稿');
           return null;
@@ -1809,9 +2010,39 @@
         createdAt: existing?.createdAt || now,
         updatedAt: now
       };
+      delete next.editingMeetingDetailId;
+      delete next.meetingDetailDraft;
+      delete next.meetingParentReferences;
       if (!activity.approvalStatus && !existing?.approvalStatus) delete next.approvalStatus;
       if (validation === 'final') {
         try {
+          const selected = includedMeetingDetails(next);
+          if (next.meetingDetails?.length && !selected.length) throw new Error('请至少选择一条会议明细');
+          const detailIds = new Set();
+          const sourceIds = new Set();
+          for (const detail of selected) {
+            if (!detail.detailId || detailIds.has(detail.detailId) || !sameMeetingScope(detail, next) ||
+                !text(detail.hospital) || !text(detail.department)) throw new Error('会议明细身份或申请范围不一致');
+            detailIds.add(detail.detailId);
+            if (detail.sourceActivityId) {
+              const sources = state.activities.filter(item => item.id === detail.sourceActivityId && item.id !== next.id && !item.deletedAt && displayStatus(item) !== '已取消');
+              if (sourceIds.has(detail.sourceActivityId) || sources.length !== 1 || !sameMeetingScope(sources[0], next) ||
+                  JSON.stringify(meetingDetailFields(sources[0])) !== JSON.stringify(meetingDetailFields(detail))) {
+                throw new Error('会议明细来源已变更，请重新选择');
+              }
+              sourceIds.add(detail.sourceActivityId);
+            }
+            const records = getCustomerEntities();
+            for (const [label, field] of [['departmentDirector', 'directorCustomerId'], ['speaker', 'speakerCustomerId']]) {
+              const name = text(detail[label]);
+              if (!detail[field] && (!name || state.settings.companyEmployees.some(employee => comparable(employee) === comparable(name)))) continue;
+              const matches = records.filter(person => person.customerId === detail[field]);
+              const person = matches.length === 1 ? matches[0] : null;
+              if (!person || person.active === false || Customers.customerMasterIdentity(person, records).status !== 'RESOLVED' ||
+                  !detail.hospitalId || person.hospitalId !== detail.hospitalId || !departmentIds(detail).length ||
+                  !Departments.sharesDepartment(person, detail)) throw new Error('会议明细人员身份待确认，请选择本医院和科室的稳定身份');
+            }
+          }
           const contextualPeople = scopedPeople(getCustomerEntities(), next);
           [['departmentDirector', 'directorCustomerId'], ['speaker', 'speakerCustomerId']].forEach(([nameField, idField]) => {
             const name = text(next[nameField]);
@@ -1841,6 +2072,11 @@
       [['activityHospital', 'hospitalId'], ['activityDepartment', 'departmentId'], ['activityDepartmentDirector', 'directorCustomerId'], ['activitySpeaker', 'speakerCustomerId']].forEach(([id, field]) => {
         byId(id).dataset.entityId = next[field] || '';
       });
+      if (prepareOutput) await prepareOutput(next);
+      if (state.activities.find(item => item.id === next.id) !== existing) {
+        showToast('申请已在其他位置修改，请重新打开后再保存');
+        return null;
+      }
       const nextActivities = state.activities.map(item=>item.id===next.id?next:item);
       if (!existing) nextActivities.push(next);
       let nextTasks = state.tasks;
@@ -1874,7 +2110,7 @@
         editorScrollY: el.dialog.open ? el.form.scrollTop || el.dialog.scrollTop || 0 : 0,
         editorFormScrollY: el.dialog.open ? el.form.scrollTop : 0,
         editorDialogScrollY: el.dialog.open ? el.dialog.scrollTop : 0,
-        editorDraft: el.dialog.open ? {...editorSeed,...activityValues(),customerMatchStatus:editorSeed.customerMatchStatus||''} : null,
+        editorDraft: el.dialog.open ? {...applicationSnapshot(),customerMatchStatus:editorSeed.customerMatchStatus||''} : null,
         expandedSections: [...el.form.querySelectorAll('details')].map(section => section.open)
       };
     }
@@ -1941,6 +2177,7 @@
     }
     async function saveActivity(event) {
       event.preventDefault();
+      if (generatingApplication) return;
       let saved;
       try {
         saved = await persistEditorActivity();
@@ -2434,32 +2671,45 @@
       navigateSection('imports');
       showToast(mode === 'ledger' ? '已更新 ' + parsed.ledgerRows.length + ' 条费用记录，0 条活动误导入' : '申请模板已保存；新增 ' + added + ' 条、更新 ' + updated + ' 条活动');
     }
-    async function exportActivity(activity) {
+    function makeApplicationFiles(activity, templates) {
+      const filenames = applicationFilenames(activity);
+      const isCase = activity.type === '病例收集';
+      const inlineWord = isCase && activity.caseOutput === 'word-inline';
+      if (isCase && !inlineWord && activity.caseOutput !== 'word-excel') throw new Error('请选择病例申请输出方式');
+      // A single case may use the same validated fields as the parent application.
+      const documentActivity = isCase && !includedMeetingDetails(activity).length
+        ? {...activity, meetingDetails:[{...meetingDetailFields(activity), detailId:activity.id}]}
+        : activity;
+      const word = exportActivityWord(templates.word, documentActivity, window.XLSX,
+        inlineWord ? null : filenames.excel, !isCase || inlineWord);
+      const files = [[word, filenames.word, 'wordprocessingml.document']];
+      if (!inlineWord) {
+        files.push([exportActivityWorkbook(templates.excel, documentActivity, window.XLSX), filenames.excel, 'spreadsheetml.sheet']);
+      }
+      return files;
+    }
+    async function exportActivity(activity, files) {
       if (!activity) return false;
-      if (!hasOriginalTemplate(activity.type)) {
+      if (!supportsApplicationOutput(activity.type)) {
         showToast('当前活动类型暂无原模板，仅支持保存草稿和数据管理，暂不生成申请表。');
         return false;
       }
       try {
-        const templates = await ensureEmbeddedTemplates();
-        const next = {
-          ...activity,
-          derived: calculateDerived(activity, state.records, state.activityLedgerEntries, getHospitalDirectory(), false, false, null, getEmployeePlans())
-        };
-        const bytes = exportActivityWorkbook(templates.excel, next, window.XLSX);
-        const wordBytes = exportActivityWord(templates.word, next, window.XLSX);
-        const name = next.activityDate.replaceAll('-', '') + '-' + (next.product || '产品') + '-' + next.type + '-' + (next.hospital || '医院');
-        for (const [content, extension, mime] of [[wordBytes, '.docx', 'wordprocessingml.document'], [bytes, '.xlsx', 'spreadsheetml.sheet']]) {
-          await saveApplicationPackage(content, name + extension, 'application/vnd.openxmlformats-officedocument.' + mime);
+        for (const [content, filename, mime] of files || makeApplicationFiles(activity, await ensureEmbeddedTemplates())) {
+          await saveApplicationPackage(content, filename, 'application/vnd.openxmlformats-officedocument.' + mime);
         }
-        showToast('已生成公共通用 Word 与 Excel；不包含私人业务表单');
+        showToast(activity.type === '病例收集' && activity.caseOutput === 'word-inline'
+          ? '已生成含病例明细的公共通用 Word' : '已生成公共通用 Word 与 Excel');
         return true;
       } catch (error) {
         showToast(error.message);
         return false;
       }
     }
+    let generatingApplication = false;
     async function generateCurrent() {
+      if (generatingApplication || formalSavePromise) return;
+      if (editingMeetingDetailId) return showToast('请先保存当前会议明细');
       const missing = missingRequiredFields();
       if (missing.length) {
         byId(missing[0][0])?.focus();
@@ -2467,20 +2717,32 @@
         return;
       }
       const draft = activityValues();
-      if (!hasOriginalTemplate(draft.type)) {
+      if (!supportsApplicationOutput(draft.type)) {
         showToast('当前活动类型暂无原模板，仅支持保存草稿和数据管理，暂不生成申请表。');
         return;
       }
-      try {
-        await ensureEmbeddedTemplates();
-      } catch (error) {
-        showToast(error.message);
+      if (draft.type === '病例收集' && !['word-inline', 'word-excel'].includes(draft.caseOutput)) {
+        byId('activityCaseOutput').focus();
+        showToast('请选择病例申请输出方式');
         return;
       }
-      let saved;
-      try { saved = await persistEditorActivity({validation: 'final'}); }
-      catch { showToast('本地保存失败，编辑草稿已保留，请重试'); return; }
-      if (saved && (await exportActivity(saved))) closeEditor();
+      generatingApplication = true;
+      try {
+        let files;
+        const saved = await persistEditorActivity({
+          validation: 'final', prepareOutput: async next => {
+            const inline = next.type === '病例收集' && next.caseOutput === 'word-inline';
+            const templates = inline
+              ? await window.ActivityTemplateAssets.load({wordOnly:true}) : await ensureEmbeddedTemplates();
+            files = makeApplicationFiles(next, templates);
+          }
+        });
+        if (saved && (await exportActivity(saved, files))) closeEditor();
+      } catch {
+        showToast('申请表准备或本地保存失败，编辑内容已保留，请重试');
+      } finally {
+        generatingApplication = false;
+      }
     }
     function addStaff() {
       const name = text(el.staffInput.value);
@@ -2670,6 +2932,14 @@
     el.form.addEventListener('submit', saveActivity);
     el.deleteButton.addEventListener('click', removeActivity);
     el.exportButton.addEventListener('click', generateCurrent);
+    byId('addActivityMeetingDetail').addEventListener('click', () => addMeetingDetail());
+    byId('importActivityMeetingDetail').addEventListener('click', () => {
+      const sourceId = byId('activityMeetingSource').value;
+      if (sourceId) addMeetingDetail(sourceId);
+    });
+    for (const id of ['activityDate', 'activityType', 'activityProduct']) {
+      byId(id).addEventListener('change', renderMeetingDetails);
+    }
     el.form.addEventListener('click', event => {
       if (event.target.closest('[data-close-activity-editor]')) {
         closeEditor();
@@ -2692,7 +2962,7 @@
       }
       const activityContext = event.target.closest('[data-open-activity-context]');
       if (activityContext) {
-        const activity = activityValues();
+        const activity = applicationSnapshot();
         syncNavigationState();
         if (activityContext.dataset.openActivityContext === 'hospital') onOpenHospitalContext(activity, captureNavigationState());else if (activityContext.dataset.openActivityContext === 'sales') onOpenSalesContext(activity, captureNavigationState());else if (activityContext.dataset.openActivityContext === 'task') {
           if (!activity.id) showToast('请先保存活动，再查看关联任务');else onOpenTaskContext(activity, captureNavigationState());
@@ -2877,12 +3147,14 @@
       return field==='employeeId' && (state.employeePlanRecords||[]).some(p=>p.employeeId===id) || field==='employeeId'&&editorSeed.employeeId===id;
     }
     function captureDraft(record){
-      const snapshot={...editorSeed,...activityValues()},references={};
+      const snapshot=applicationSnapshot(),references={};
       snapshot.id=record.mode==='EDIT'?record.sourceActivityId:'';
       snapshot.customerMatchStatus=editorSeed.customerMatchStatus||'';
-      const fields={hospitalId:'activityHospital',departmentId:'activityDepartment',directorCustomerId:'activityDepartmentDirector',speakerCustomerId:'activitySpeaker'};
-      for (const [key,input]of Object.entries(fields)) if(snapshot[key]&&byId(input).dataset.reliableIdentity==='true') references[key]={id:snapshot[key],status:'STABLE_ID',evidence:record.mode==='EDIT'?'SAVED_ACTIVITY':'USER_SELECTED_STABLE_ID'};
-      if(snapshot.departmentIds?.length&&byId('activityDepartment').dataset.reliableIdentity==='true') references.departmentIds={ids:snapshot.departmentIds,status:'STABLE_ID',evidence:record.mode==='EDIT'?'SAVED_ACTIVITY':'USER_SELECTED_STABLE_ID'};
+      const reliable = input => applicationBeforeDetailEdit
+        ? applicationBeforeDetailEdit.meetingParentReferences?.includes(input) === true
+        : byId(input).dataset.reliableIdentity === 'true';
+      for (const [key,input]of Object.entries(referenceControls)) if(snapshot[key]&&reliable(input)) references[key]={id:snapshot[key],status:'STABLE_ID',evidence:record.mode==='EDIT'?'SAVED_ACTIVITY':'USER_SELECTED_STABLE_ID'};
+      if(snapshot.departmentIds?.length&&reliable('activityDepartment')) references.departmentIds={ids:snapshot.departmentIds,status:'STABLE_ID',evidence:record.mode==='EDIT'?'SAVED_ACTIVITY':'USER_SELECTED_STABLE_ID'};
       for (const key of ['customerId','employeeId']) if(snapshot[key]&&record.mode==='EDIT'&&editorSeed[key]===snapshot[key]) references[key]={id:snapshot[key],status:'STABLE_ID',evidence:'SAVED_ACTIVITY'};
       if(record.mode==='CREATE'&&snapshot.customerId&&window.WorkspaceNavigation?.isReliableCustomerMatch?.({...editorSeed,customerId:snapshot.customerId})) references.customerId={id:snapshot.customerId,status:'STABLE_ID',evidence:'USER_SELECTED_STABLE_ID'};
       return {snapshot,reliableReferences:references};

@@ -9,7 +9,7 @@
     },
     {
       "path": ".github/workflows/public-ci.yml",
-      "sha256": "15d364cc4ae3f0bd31c47609fc418e3846ff9f6d128fdfa44c4234f0990a9c14"
+      "sha256": "30fc9ea7df6839e4e09fef290a556615766dd5f2a9c46d04814e4277a7e252a9"
     },
     {
       "path": ".gitignore",
@@ -17,7 +17,7 @@
     },
     {
       "path": "activity-center.js",
-      "sha256": "5fa1c9a09bac499523182d321ab3101b6f50adf60d00b292b7da8a2d5245e332"
+      "sha256": "2b42e1a3c8f0960cf4c9cf3bf5e1947e16873ddaa1535811632ce4bcbcfe83ae"
     },
     {
       "path": "activity-draft-store.js",
@@ -33,7 +33,7 @@
     },
     {
       "path": "activity-template-assets.js",
-      "sha256": "a072faad3719e8f1077485bd592e277409497dc120d41a2363ea32dddbf13239"
+      "sha256": "60ed290c77efb84c4bc86e3c98e172943b821796ffd2275572e8970d04f52848"
     },
     {
       "path": "activity-ui-v2.css",
@@ -269,7 +269,7 @@
     },
     {
       "path": "index.html",
-      "sha256": "f7b799acde70f430f69926773947f4b02057dca6dafc19da30b12cfdc222d605"
+      "sha256": "87708a48af25c0f0a90dfb75b89cac83f59fc27695d859cbfaff528b4f60ef7b"
     },
     {
       "path": "LICENSE",
@@ -352,6 +352,10 @@
       "sha256": "cd0fb1b1f5bc44aff5b621a5c3fb8b75945017b8f87bd78da31649dceaf173e4"
     },
     {
+      "path": "scripts/browser-activity-application.cjs",
+      "sha256": "9bdb903c0d405078903940f7b36cb7c2a88c94baeda018346f0c35852ad29b08"
+    },
+    {
       "path": "scripts/browser-backup-restore.cjs",
       "sha256": "4b2dc8252ec3fd2ed34f529a0e545bb17d835b7439cb0b91fa616c2431498c50"
     },
@@ -397,7 +401,7 @@
     },
     {
       "path": "scripts/generate-documents.cjs",
-      "sha256": "80a341eb4eeefa1dc439f2929510eed24bae8510ff8c90db1cf6463cb6e50baa"
+      "sha256": "fa5f491b0502ee31e7f38e0781407e3a38638a659c8c593a7f6775a3c55222d2"
     },
     {
       "path": "scripts/native-test-fixtures.cjs",
@@ -417,7 +421,7 @@
     },
     {
       "path": "scripts/workflow-check.cjs",
-      "sha256": "8580e9ddfc8211fe17d0d06b56a52267280b7787ddade046dc01df2ec4d66bef"
+      "sha256": "5ec6eb5e03a5b9c4ae276a8389c298defebb77a8ad219cae37747c54498f0466"
     },
     {
       "path": "SECURITY.md",
