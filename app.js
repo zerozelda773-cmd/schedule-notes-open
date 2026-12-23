@@ -636,6 +636,16 @@ function customerTaskBridgeStatus(task) {
   if (task.status === 'completed' || task.completedAt || Number(task.progress) >= 100) return 'completed';
   return 'active';
 }
+function assertCustomerVisitFollowUp(followUp = {}) {
+  const sourceTaskId = String(followUp.sourceTaskId || '');
+  if (!sourceTaskId) throw new Error('跟进记录缺少 sourceTaskId');
+  const task = state.tasks.find(item => String(item.taskId || item.id) === sourceTaskId);
+  if (!task) throw new Error('sourceTaskId 对应任务不存在');
+  if (task.sourceType !== 'customer' || task.taskType !== 'customer_visit' || String(task.customerId || '') !== String(followUp.customerId || '')) throw new Error('跟进记录与任务 customerId 不一致');
+  if ((task.product || '') !== (followUp.product || '')) throw new Error('跟进记录与任务产品上下文不一致');
+  if (customerTaskBridgeStatus(task) === 'cancelled') throw new Error('无法为已取消的拜访任务提交结果');
+  return task;
+}
 window.CustomerTaskBridge = Object.freeze({
   createTaskFromRecommendation(draft = {}) {
     if (draft.confirmed !== true) throw new Error('必须人工确认任务草稿后才能创建任务');
@@ -729,13 +739,11 @@ window.CustomerTaskBridge = Object.freeze({
     const customerId = String(draft.customerId || draft.sourceId || '');
     return customerTaskBridgeClone(state.tasks.find(task => customerTaskBridgeStatus(task) === 'active' && (task.sourceRecommendationKey === draft.recommendationKey || customerId && task.sourceType === 'customer' && task.taskType === 'customer_visit' && String(task.customerId || task.sourceId || '') === customerId)));
   },
+  validateFollowUpTask(followUp) {
+    return customerTaskBridgeClone(assertCustomerVisitFollowUp(followUp));
+  },
   completeTaskFromFollowUp(followUp = {}) {
-    const sourceTaskId = String(followUp.sourceTaskId || '');
-    if (!sourceTaskId) throw new Error('跟进记录缺少 sourceTaskId');
-    const task = state.tasks.find(item => String(item.taskId || item.id) === sourceTaskId);
-    if (!task) throw new Error('sourceTaskId 对应任务不存在');
-    if (task.sourceType !== 'customer' || task.taskType !== 'customer_visit' || String(task.customerId || '') !== String(followUp.customerId || '')) throw new Error('跟进记录与任务 customerId 不一致');
-    if ((task.product || '') !== (followUp.product || '')) throw new Error('跟进记录与任务产品上下文不一致');
+    const task = assertCustomerVisitFollowUp(followUp);
     if (customerTaskBridgeStatus(task) === 'completed') return {
       ...customerTaskBridgeClone(task),
       alreadyCompleted: true
