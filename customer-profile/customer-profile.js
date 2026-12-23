@@ -5686,6 +5686,7 @@
         render();
       }
     });
+    let visitSubmissionPending = false;
     root.addEventListener('submit', async event => {
       if (event.target.id === 'cpTaskDraftForm') {
         event.preventDefault();
@@ -5981,9 +5982,12 @@
           nextFollowUpDate: data.get('nextFollowUpDate'),
           sourceTaskId: data.get('sourceTaskId')
         };
+        const linkedVisit = Boolean(payload.sourceTaskId);
+        if (linkedVisit && visitSubmissionPending) return;
+        if (linkedVisit) visitSubmissionPending = true;
         try {
           let saved;
-          if (payload.sourceTaskId) {
+          if (linkedVisit) {
             // Reject mismatched or cancelled Tasks before writing any Customer data.
             const task = taskBridge.validateFollowUpTask(payload);
             const taskStatus = taskBridge.getTaskStatus(payload.sourceTaskId);
@@ -6011,7 +6015,8 @@
             if (!saved || taskStatus !== 'completed') {
               saved ||= followUpId ? followUpStore.update(followUpId, payload) : followUpStore.create(payload);
               updateMasterFromFollowUp(saved);
-              taskBridge.completeTaskFromFollowUp(saved);
+              await config.flushFollowUpPersistence?.();
+              await taskBridge.completeTaskFromFollowUp(saved);
             }
           } else {
             saved = followUpId ? followUpStore.update(followUpId, payload) : sourceNoteId ? convertQuickNoteToFollowUp(noteById(sourceNoteId), payload, followUpStore) : followUpStore.create(payload);
@@ -6026,6 +6031,8 @@
           message.textContent = error.message;
           event.target.querySelector('.cp-sheet-fields')?.prepend(message);
           return;
+        } finally {
+          if (linkedVisit) visitSubmissionPending = false;
         }
         state.selectedFollowUpId = null;
         state.convertingNoteId = null;

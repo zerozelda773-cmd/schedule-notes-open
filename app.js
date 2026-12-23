@@ -742,7 +742,7 @@ window.CustomerTaskBridge = Object.freeze({
   validateFollowUpTask(followUp) {
     return customerTaskBridgeClone(assertCustomerVisitFollowUp(followUp));
   },
-  completeTaskFromFollowUp(followUp = {}) {
+  async completeTaskFromFollowUp(followUp = {}) {
     const task = assertCustomerVisitFollowUp(followUp);
     if (customerTaskBridgeStatus(task) === 'completed') return {
       ...customerTaskBridgeClone(task),
@@ -755,7 +755,7 @@ window.CustomerTaskBridge = Object.freeze({
     task.updatedAt = now;
     task.completedByFollowUpId = String(followUp.followUpId || '');
     task.followUpId = String(followUp.followUpId || '');
-    persist();
+    await persist();
     render();
     showToast('跟进已保存，对应客户任务已完成');
     return {
@@ -7276,6 +7276,7 @@ async function initializeApp() {
       customerPlanProvider,
       resourceInvestmentProvider,
       taskBridge: window.CustomerTaskBridge,
+      flushFollowUpPersistence: () => window.WorkDeskPersistence.flush(),
       hospitalDirectoryProvider: () => hospitalDirectorySnapshot().hospitals,
       onOpenCustomerUpgradeManager: openCustomerUpgradeManager,
       onDataChange: () => {
