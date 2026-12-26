@@ -5686,6 +5686,7 @@
         render();
       }
     });
+    let visitSubmissionPending = false;
     root.addEventListener('submit', async event => {
       if (event.target.id === 'cpTaskDraftForm') {
         event.preventDefault();
@@ -5981,11 +5982,47 @@
           nextFollowUpDate: data.get('nextFollowUpDate'),
           sourceTaskId: data.get('sourceTaskId')
         };
+        const linkedVisit = Boolean(payload.sourceTaskId);
+        if (linkedVisit && visitSubmissionPending) return;
+        if (linkedVisit) visitSubmissionPending = true;
         try {
-          const saved = followUpId ? followUpStore.update(followUpId, payload) : sourceNoteId ? convertQuickNoteToFollowUp(noteById(sourceNoteId), payload, followUpStore) : followUpStore.create(payload);
-          updateMasterFromFollowUp(saved);
-          if (sourceNoteId) markQuickNoteConverted(sourceNoteId, saved.followUpId);
-          if (saved.sourceTaskId && taskBridge?.completeTaskFromFollowUp) taskBridge.completeTaskFromFollowUp(saved);
+          let saved;
+          if (linkedVisit) {
+            // Reject mismatched or cancelled Tasks before writing any Customer data.
+            const task = taskBridge.validateFollowUpTask(payload);
+            const taskStatus = taskBridge.getTaskStatus(payload.sourceTaskId);
+            if (followUpId) {
+              const existing = followUpStore.get(followUpId);
+              if (!existing || existing.sourceTaskId !== payload.sourceTaskId || existing.customerId !== payload.customerId || existing.product !== payload.product) {
+                throw new Error('跟进记录与原拜访身份不一致');
+              }
+            } else {
+              // A retry can complete a previously saved result, but cannot append one.
+              const links = followUpStore.list({ customerId: payload.customerId, product: payload.product })
+                .filter(record => record.sourceTaskId === payload.sourceTaskId);
+              if (taskStatus === 'completed') {
+                saved = links.find(record => record.followUpId === task.completedByFollowUpId);
+                if (!saved) throw new Error('该拜访任务已经完成');
+              } else if (links.length === 1) {
+                saved = links[0];
+                if (['content', 'customerFeedback', 'currentObstacle', 'nextAction', 'nextFollowUpDate'].some(key => saved[key] !== String(payload[key] || '').trim())) {
+                  throw new Error('该拜访已有跟进结果，请在客户时间线编辑原记录');
+                }
+              } else if (links.length > 1) {
+                throw new Error('该拜访已有多条跟进记录，请在客户时间线核对');
+              }
+            }
+            if (!saved || taskStatus !== 'completed') {
+              saved ||= followUpId ? followUpStore.update(followUpId, payload) : followUpStore.create(payload);
+              updateMasterFromFollowUp(saved);
+              await config.flushFollowUpPersistence?.();
+              await taskBridge.completeTaskFromFollowUp(saved);
+            }
+          } else {
+            saved = followUpId ? followUpStore.update(followUpId, payload) : sourceNoteId ? convertQuickNoteToFollowUp(noteById(sourceNoteId), payload, followUpStore) : followUpStore.create(payload);
+            updateMasterFromFollowUp(saved);
+            if (sourceNoteId) markQuickNoteConverted(sourceNoteId, saved.followUpId);
+          }
         } catch (error) {
           event.target.querySelector('[data-cp-form-error]')?.remove();
           const message = document.createElement('p');
@@ -5994,6 +6031,8 @@
           message.textContent = error.message;
           event.target.querySelector('.cp-sheet-fields')?.prepend(message);
           return;
+        } finally {
+          if (linkedVisit) visitSubmissionPending = false;
         }
         state.selectedFollowUpId = null;
         state.convertingNoteId = null;

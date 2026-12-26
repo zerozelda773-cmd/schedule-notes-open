@@ -149,7 +149,7 @@
     },
     {
       "path": "app.js",
-      "sha256": "f1f9754f84b2b31051e1622587155e8134ae870afaa73b13682616c92802bece"
+      "sha256": "026c5fd72d38dbbc90a0d073bc622b0836cba72e1efe6bfe3ef6622833abb5bf"
     },
     {
       "path": "assets/activity-templates/academic-request.docx",
@@ -185,7 +185,7 @@
     },
     {
       "path": "customer-profile/customer-profile.js",
-      "sha256": "44d7be849825835a9828e08c8116a175cacb7afc63139884511ecea6f40941dd"
+      "sha256": "e6ccbcc0172c25ca9d4370d3eb2118ff07735662e944f6e7121788a5a8d662f5"
     },
     {
       "path": "customer-upgrade-adapter.js",
